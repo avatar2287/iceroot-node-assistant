@@ -18,6 +18,9 @@ CHAT_ID = str(os.environ["CHAT_ID"])
 NAME = os.environ.get("VALIDATOR_NAME", "").strip()
 API_BASE = os.environ.get("API_BASE", "http://127.0.0.1:17669").rstrip("/")
 NETWORK_NAME = os.environ.get("NETWORK", "testnet")
+# Missed-slot history comes from the read-only indexer, not the local relay.
+INDEXER_API_BASE = os.environ.get("INDEXER_API_BASE",
+    "https://api-testnet.iceroot.com/indexer/api" if NETWORK_NAME == "testnet" else "").rstrip("/")
 PUBLIC_MODE = API_BASE.startswith("https://")
 FORGER_PEER_IP = os.environ.get("FORGER_PEER_IP", "").strip()
 FORGER_PORT = int(os.environ.get("FORGER_PORT", "17668"))
@@ -50,6 +53,7 @@ TEXTS = {
         "sync_unknown_alert": "⚠️ Синхронизация relay неизвестна две проверки подряд: целевая высота отсутствует. Проверьте пиры и сеть; повторите проверку.",
         "public_sync_unknown_alert": "⚠️ Публичный API не сообщает состояние синхронизации две проверки подряд. Это не диагноз вашего relay.",
         "possible_missed_block": "⚠️ Возможный пропуск блока в раунде {round}: в последнем ответе было 0 произведённых блоков. Сверьте официальный индексер и логи.",
+        "confirmed_missed_slot": "🚨 ПРОПУЩЕН БЛОК: индексер зафиксировал пропущенный слот {slot} ({time}). Валидатор: {name}. Проверьте forger, signing record и логи. НЕ удаляйте и не сбрасывайте signing record.",
         "rank_readout": "Ранг: {rank}",
         "validator_missing": "🚨 Валидатор не найден: проверьте VALIDATOR_NAME в .env.",
         "relay_unreachable": "🚨 Ваш локальный relay API не отвечает. Проверьте сервис и порт 17669, не перезапускайте forger наугад.",
@@ -102,6 +106,7 @@ TEXTS = {
         "sync_unknown_alert": "⚠️ Relay synchronization is unknown on two consecutive checks: target height is missing. Check peers and connectivity, then retry.",
         "public_sync_unknown_alert": "⚠️ Public API synchronization is unknown on two consecutive checks. This does not diagnose your private relay.",
         "possible_missed_block": "⚠️ Possible missed block in round {round}: last reported block count was zero. Verify via official indexer and logs.",
+        "confirmed_missed_slot": "🚨 MISSED BLOCK: the indexer recorded missed slot {slot} ({time}). Validator: {name}. Check forger, signing record and logs. Do NOT delete or reset the signing record.",
         "rank_readout": "Rank: {rank}",
         "validator_missing": "🚨 Validator not found. Check VALIDATOR_NAME in .env.",
         "relay_unreachable": "🚨 Your local relay API is not responding. Check service and port 17669; do not blindly restart the forger.",
@@ -193,6 +198,20 @@ def api(path, payload):
     return json_request(API_BASE + path, payload, timeout=12)
 
 
+def indexer_missed_slots():
+    """Return recent missed slots and indexed tip; failures are not evidence of health."""
+    if not INDEXER_API_BASE:
+        return None
+    result = json_request(INDEXER_API_BASE + "/search/missed-slots", {
+        **NETWORK, "validator_identifier": {"name": NAME}, "limit": 100
+    }, timeout=12)
+    records = result.get("missed_slots")
+    stamp = result.get("block_identifier") or {}
+    if not isinstance(records, list) or not isinstance(stamp.get("index"), int):
+        raise ValueError("invalid missed-slot indexer response")
+    return {"records": records, "height": stamp["index"]}
+
+
 def weight(value):
     try:
         return (lambda text: text.rstrip("0").rstrip(".") if "." in text else text)(format(Decimal(str(value)) / Decimal(10**18), "f"))
@@ -260,7 +279,14 @@ def collect():
         lag = None
     target_present = sync.get("target_index") is not None
     sync_state = sync.get("synced") if target_present else None
+    try:
+        missed_history = indexer_missed_slots()
+    except Exception as exc:
+        # Do not make missing indexer data look like zero missed slots.
+        LOG.warning("missed-slot indexer unavailable: %s", type(exc).__name__)
+        missed_history = None
     return {
+        "missed_history": missed_history,
         "name": str(validator.get("name") or NAME),
         "synced": sync_state,
         "height": current.get("index", sync.get("current_index", "—")),
@@ -348,6 +374,59 @@ def save_json(path, value):
     tmp.replace(path)
 
 
+def missed_slot_changes(old, now):
+    """Warn only for newly observed, twice-confirmed, sufficiently buried gaps.
+
+    Never alert from zero blocks in the current round or replay historical
+    misses on first installation. The indexer lists misses only after a later
+    block closes the gap. Require the same later-block hash on two polls, and
+    at least six subsequent indexed blocks before reporting.
+    """
+    history = now.get("missed_history")
+    baseline = old.get("missed_slot_watermark")
+    previous = old.get("missed_slot_candidates", {})
+    now["missed_slot_watermark"] = baseline
+    now["missed_slot_candidates"] = {}
+    if not isinstance(history, dict) or not isinstance(history.get("records"), list):
+        now["missed_slot_candidates"] = previous
+        return []
+    entries = {}
+    for record in history["records"]:
+        if not isinstance(record, dict):
+            continue
+        slot, follow = record.get("slot"), record.get("next_block_identifier")
+        validator = record.get("validator") or {}
+        if (not isinstance(slot, int) or slot < 0 or not isinstance(follow, dict)
+                or not isinstance(validator, dict) or validator.get("name") != NAME
+                or not isinstance(follow.get("index"), int)
+                or not isinstance(follow.get("hash"), str) or not follow["hash"]):
+            continue
+        entries[slot] = record
+    if baseline is None:
+        # First successful indexer response establishes the initial watermark.
+        now["missed_slot_watermark"] = max(entries, default=0)
+        return []
+    changes = []
+    highest = baseline
+    for slot in sorted(k for k in entries if k > baseline):
+        record = entries[slot]
+        follow = record["next_block_identifier"]
+        identity = str(follow["index"]) + ":" + follow["hash"]
+        before = previous.get(str(slot)) if isinstance(previous, dict) else None
+        count = min(2, (before.get("count", 0) + 1)
+                    if isinstance(before, dict) and before.get("identity") == identity else 1)
+        if count >= 2 and history["height"] >= follow["index"] + 6:
+            changes.append(tr("confirmed_missed_slot", slot=slot,
+                              time=record.get("time_ms", "—"), name=NAME))
+            highest = max(highest, slot)
+        else:
+            now["missed_slot_candidates"][str(slot)] = {"identity": identity, "count": count}
+    now["missed_slot_watermark"] = highest
+    now["missed_slot_candidates"] = {k: v for k, v in now["missed_slot_candidates"].items()
+                                      if int(k) > highest}
+    return changes
+
+
 def notify_changes(old, now):
     """Compare states; store debouncing counters on *now* before it is persisted."""
     changes = []
@@ -429,9 +508,7 @@ def notify_changes(old, now):
     if old.get("status") != now.get("status"):
         changes.append(tr("rank_changed", label=tr("status_label"),
                           old=old.get("status", "—"), new=now.get("status", "—")))
-    # Do not infer missed blocks from a pre-round-end poll: the validator
-    # may forge after the last poll, and historical round data is unavailable.
-    # Re-enable only with a reliable finalized block/slot source.
+    changes.extend(missed_slot_changes(old, now))
     return changes
 
 
@@ -523,6 +600,8 @@ def monitor():
                 if not old:
                     if new.get("seated") and new.get("lag") is None:
                         new["missing_attestation_checks"] = 1
+                    # Do not generate alerts for missed slots preceding installation.
+                    missed_slot_changes({}, new)
                     messages.append(tr("monitor_start", status=status_text(new)))
                 else:
                     messages.extend(notify_changes(old, new))
