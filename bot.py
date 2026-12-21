@@ -456,21 +456,60 @@ def classify_error(exc):
     return "check_failed"
 
 
+def flush_outbox(path):
+    """Persist acknowledgement after every successful Telegram send.
+
+    A crash after Telegram accepts a message but before this save can still
+    cause a duplicate on restart (Telegram provides no idempotency key).
+    """
+    state = safe_json(path)
+    while state.get("_outbox"):
+        send(state["_outbox"][0])
+        state["_outbox"].pop(0)
+        save_json(path, state)
+
+
+def delivery_delay(exc):
+    """Honor Telegram flood-control hints without trusting unbounded delays."""
+    if isinstance(exc, urllib.error.HTTPError) and exc.code == 429:
+        retry = None
+        try:
+            retry = int(exc.headers.get("Retry-After", "")) if exc.headers else None
+        except (TypeError, ValueError):
+            pass
+        if retry is None:
+            try:
+                body = json.loads(exc.read(8192))
+                retry = int(body.get("parameters", {}).get("retry_after", 60))
+            except (OSError, ValueError, AttributeError, TypeError):
+                retry = 60
+        return max(CHECK_SECONDS, min(max(1, retry), 3600))
+    return CHECK_SECONDS
+
+
 def monitor():
     path = STATE_DIR / "status.json"
     error_path = STATE_DIR / "error.json"
     while True:
-        # Collect errors must never be confused with Telegram delivery errors.
+        # First deliver persisted messages: never overwrite an unfinished batch.
+        try:
+            with LOCK:
+                flush_outbox(path)
+        except Exception as exc:
+            LOG.warning("Pending Telegram delivery failed: %s", type(exc).__name__)
+            time.sleep(delivery_delay(exc))
+            continue
         try:
             new = collect()
         except Exception as exc:
             LOG.warning("status collection failed: %s", type(exc).__name__)
             with LOCK:
+                kind = classify_error(exc)
                 previous_error = safe_json(error_path).get("kind")
-                if previous_error != classify_error(exc):
+                if previous_error != kind:
                     try:
-                        send(tr(classify_error(exc)))
-                        save_json(error_path, {"kind": classify_error(exc)})
+                        send(tr(kind))
+                        save_json(error_path, {"kind": kind})
                     except Exception:
                         LOG.warning("Telegram delivery failed while reporting a collection error")
             time.sleep(CHECK_SECONDS)
@@ -480,21 +519,23 @@ def monitor():
             with LOCK:
                 old = safe_json(path)
                 had_error = error_path.exists()
-                if had_error:
-                    send(tr("api_recovered"))
+                messages = [tr("api_recovered")] if had_error else []
                 if not old:
-                    # Initialize alert counters on the first successful sample.
                     if new.get("seated") and new.get("lag") is None:
                         new["missing_attestation_checks"] = 1
-                    send(tr("monitor_start", status=status_text(new)))
+                    messages.append(tr("monitor_start", status=status_text(new)))
                 else:
-                    for message in notify_changes(old, new):
-                        send(message)
+                    messages.extend(notify_changes(old, new))
+                # State and its notifications are committed in one atomic file.
+                new["_outbox"] = messages
                 save_json(path, new)
                 if had_error:
                     error_path.unlink(missing_ok=True)
+                flush_outbox(path)
         except Exception as exc:
             LOG.warning("Telegram delivery/state persistence error: %s", type(exc).__name__)
+            time.sleep(delivery_delay(exc))
+            continue
         time.sleep(CHECK_SECONDS)
 
 
