@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """IceRoot Telegram node assistant: one operator, one validator, read-only."""
 import ipaddress
+from datetime import datetime, timezone
 import json
 import logging
 import os
@@ -53,7 +54,16 @@ TEXTS = {
         "sync_unknown_alert": "⚠️ Синхронизация relay неизвестна две проверки подряд: целевая высота отсутствует. Проверьте пиры и сеть; повторите проверку.",
         "public_sync_unknown_alert": "⚠️ Публичный API не сообщает состояние синхронизации две проверки подряд. Это не диагноз вашего relay.",
         "possible_missed_block": "⚠️ Возможный пропуск блока в раунде {round}: в последнем ответе было 0 произведённых блоков. Сверьте официальный индексер и логи.",
-        "confirmed_missed_slot": "🚨 ПРОПУЩЕН БЛОК: индексер зафиксировал пропущенный слот {slot} ({time}). Валидатор: {name}. Проверьте forger, signing record и логи. НЕ удаляйте и не сбрасывайте signing record.",
+        "confirmed_missed_slot": "🚨 ПРОПУСКИ БЛОКОВ: {count} слот(ов) у {name}. Последний: {time} UTC. Проверьте forger и логи; не сбрасывайте signing record.",
+        "missed_hourly": "⚠️ ПРОПУСКИ ПРОДОЛЖАЮТСЯ: за последний период ещё {count}, всего {total}. Проверьте forger и логи.",
+        "missed_recovered": "✅ Пропуски блоков прекратились: 3 раунда без новых пропусков, актуальная аттестация. Всего в инциденте: {total}.",
+        "missed_degraded": "⚠️ ПРОВЕРКА ПРОПУСКОВ НЕДОСТУПНА более 30 минут ({reason}). Уведомления о пропущенных блоках могут не приходить. Проверьте индексер.",
+        "missed_restored": "✅ Проверка пропущенных блоков снова работает.",
+        "missed_monitor_label": "Контроль пропусков",
+        "missed_active": "🟢 работает", "missed_disabled": "⚪ отключён",
+        "missed_unavailable": "🟡 индексер не отвечает", "missed_lagging": "🟡 индексер отстаёт",
+        "missed_truncated": "🟡 неполная история (ограничение страниц)",
+        "missed_finality_unknown": "🟡 нет подтверждённой высоты финализации",
         "rank_readout": "Ранг: {rank}",
         "validator_missing": "🚨 Валидатор не найден: проверьте VALIDATOR_NAME в .env.",
         "relay_unreachable": "🚨 Ваш локальный relay API не отвечает. Проверьте сервис и порт 17669, не перезапускайте forger наугад.",
@@ -106,7 +116,16 @@ TEXTS = {
         "sync_unknown_alert": "⚠️ Relay synchronization is unknown on two consecutive checks: target height is missing. Check peers and connectivity, then retry.",
         "public_sync_unknown_alert": "⚠️ Public API synchronization is unknown on two consecutive checks. This does not diagnose your private relay.",
         "possible_missed_block": "⚠️ Possible missed block in round {round}: last reported block count was zero. Verify via official indexer and logs.",
-        "confirmed_missed_slot": "🚨 MISSED BLOCK: the indexer recorded missed slot {slot} ({time}). Validator: {name}. Check forger, signing record and logs. Do NOT delete or reset the signing record.",
+        "confirmed_missed_slot": "🚨 MISSED BLOCKS: {count} slot(s) for {name}. Latest: {time} UTC. Check forger and logs; do not reset the signing record.",
+        "missed_hourly": "⚠️ MISSES CONTINUE: {count} more since last update, {total} total. Check forger and logs.",
+        "missed_recovered": "✅ Block production appears recovered: 3 rounds without new missed slots and fresh attestation. {total} missed slots in the incident.",
+        "missed_degraded": "⚠️ MISSED-BLOCK MONITORING UNAVAILABLE for over 30 minutes ({reason}). Alerts may be missing. Check the indexer.",
+        "missed_restored": "✅ Missed-block monitoring is working again.",
+        "missed_monitor_label": "Missed-slot monitoring",
+        "missed_active": "🟢 active", "missed_disabled": "⚪ disabled",
+        "missed_unavailable": "🟡 indexer unavailable", "missed_lagging": "🟡 indexer lagging",
+        "missed_truncated": "🟡 incomplete history (page limit)",
+        "missed_finality_unknown": "🟡 finalized height unknown",
         "rank_readout": "Rank: {rank}",
         "validator_missing": "🚨 Validator not found. Check VALIDATOR_NAME in .env.",
         "relay_unreachable": "🚨 Your local relay API is not responding. Check service and port 17669; do not blindly restart the forger.",
@@ -178,7 +197,10 @@ def json_request(url, payload, timeout=20):
     request = urllib.request.Request(url, data=body, method="POST",
                                      headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(request, timeout=timeout) as reply:
-        result = json.load(reply)
+        raw = reply.read(2 * 1024 * 1024 + 1)
+        if len(raw) > 2 * 1024 * 1024:
+            raise ValueError("API response exceeds 2 MiB")
+        result = json.loads(raw)
     if not isinstance(result, dict) or result.get("code") and result.get("message"):
         raise ValueError("Invalid API response")
     return result
@@ -199,17 +221,41 @@ def api(path, payload):
 
 
 def indexer_missed_slots():
-    """Return recent missed slots and indexed tip; failures are not evidence of health."""
+    """Fetch bounded, snapshot-consistent pages of this validator's missed slots.
+
+    A missing or malformed response MUST NOT be interpreted as zero misses.
+    """
     if not INDEXER_API_BASE:
         return None
-    result = json_request(INDEXER_API_BASE + "/search/missed-slots", {
-        **NETWORK, "validator_identifier": {"name": NAME}, "limit": 100
-    }, timeout=12)
-    records = result.get("missed_slots")
-    stamp = result.get("block_identifier") or {}
-    if not isinstance(records, list) or not isinstance(stamp.get("index"), int):
-        raise ValueError("invalid missed-slot indexer response")
-    return {"records": records, "height": stamp["index"]}
+    ident = ("address" if NAME.lower().startswith(("tice1", "ice1")) else "name")
+    records = []
+    height = None
+    offset = 0
+    truncated = False
+    for page in range(5):
+        request = {**NETWORK, "validator_identifier": {ident: NAME}, "limit": 100,
+                   "offset": offset}
+        if height is not None:
+            request["max_block"] = height
+        response = json_request(INDEXER_API_BASE + "/search/missed-slots",
+                                request, timeout=12)
+        stamp = response.get("block_identifier") or {}
+        chunk = response.get("missed_slots")
+        if not isinstance(chunk, list) or not isinstance(stamp.get("index"), int):
+            raise ValueError("invalid missed-slot indexer response")
+        if height is None:
+            height = stamp["index"]
+        records.extend(chunk)
+        next_offset = response.get("next_offset")
+        if next_offset is None:
+            break
+        if not isinstance(next_offset, int) or next_offset <= offset:
+            raise ValueError("invalid indexer pagination")
+        offset = next_offset
+        if page == 4:
+            truncated = True
+    return {"records": records, "height": height, "truncated": truncated}
+
 
 
 def weight(value):
@@ -285,8 +331,24 @@ def collect():
         # Do not make missing indexer data look like zero missed slots.
         LOG.warning("missed-slot indexer unavailable: %s", type(exc).__name__)
         missed_history = None
+    tip = current.get("index", sync.get("current_index"))
+    finalized = (network.get("metadata") or {}).get("finalized_height")
+    if not INDEXER_API_BASE:
+        missed_monitor = "disabled"
+    elif missed_history is None:
+        missed_monitor = "unavailable"
+    elif missed_history.get("truncated"):
+        missed_monitor = "truncated"
+    elif isinstance(tip, int) and tip - missed_history["height"] > 30:
+        missed_monitor = "lagging"
+    elif not isinstance(finalized, int):
+        missed_monitor = "finality_unknown"
+    else:
+        missed_monitor = "active"
     return {
         "missed_history": missed_history,
+        "missed_monitor": missed_monitor,
+        "finalized_height": finalized,
         "name": str(validator.get("name") or NAME),
         "synced": sync_state,
         "height": current.get("index", sync.get("current_index", "—")),
@@ -330,6 +392,12 @@ def advice(s):
     return tr("ok")
 
 
+def missed_monitor_text(s):
+    status = s.get("missed_monitor", "unavailable")
+    return tr("missed_" + status) if status in ("active", "disabled", "unavailable",
+                                                  "lagging", "truncated", "finality_unknown") else tr("missed_unavailable")
+
+
 def status_text(s):
     return tr("status", name=s["name"],
               sync=tr("synced" if s["synced"] is True else
@@ -340,7 +408,7 @@ def status_text(s):
               weight=s["weight"], voters=s["voters"], round=s["round"],
               attestation=s["attestation"], version=s["version"],
               assignment=tr("position", position=s["position"]) if s["in_round"]
-              else tr("not_assigned"), advice=advice(s))
+              else tr("not_assigned"), advice=advice(s)) + "\n" + tr("missed_monitor_label") + ": " + missed_monitor_text(s)
 
 
 def blocks_text(s):
@@ -355,7 +423,7 @@ def report_text(s):
     keys = ("name", "synced", "height", "target", "forger", "status", "rank",
             "weight", "voters", "round", "attestation", "lag", "in_round",
             "position", "blocks", "version")
-    return tr("report") + "\n" + "\n".join(f"{k}={s[k]}" for k in keys)
+    return tr("report") + "\n" + "\n".join(f"{k}={s[k]}" for k in keys) + "\nmissed_monitor=" + str(s.get("missed_monitor", "unavailable"))
 
 
 def safe_json(path):
