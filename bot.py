@@ -418,7 +418,10 @@ def notify_changes(old, now):
     if old.get("status") != now.get("status"):
         changes.append(tr("rank_changed", label=tr("status_label"),
                           old=old.get("status", "—"), new=now.get("status", "—")))
-    # Do not infer missed blocks from a pre-round-end poll: the validator\n    # may forge after the last poll, and historical round data is unavailable.\n    # Re-enable only with a reliable finalized block/slot source.\n    return changes
+    # Do not infer missed blocks from a pre-round-end poll: the validator
+    # may forge after the last poll, and historical round data is unavailable.
+    # Re-enable only with a reliable finalized block/slot source.
+    return changes
 
 
 def classify_error(exc):
