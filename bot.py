@@ -48,6 +48,7 @@ TEXTS = {
         "seat_entered": "🟢 Валидатор вошёл в активный состав.",
         "seat_left": "🟠 Валидатор вышел из активного состава — сейчас нет места для блоков.",
         "sync_unknown_alert": "⚠️ Синхронизация relay неизвестна две проверки подряд: целевая высота отсутствует. Проверьте пиры и сеть; повторите проверку.",
+        "public_sync_unknown_alert": "⚠️ Публичный API не сообщает состояние синхронизации две проверки подряд. Это не диагноз вашего relay.",
         "possible_missed_block": "⚠️ Возможный пропуск блока в раунде {round}: в последнем ответе было 0 произведённых блоков. Сверьте официальный индексер и логи.",
         "rank_readout": "Ранг: {rank}",
         "validator_missing": "🚨 Валидатор не найден: проверьте VALIDATOR_NAME в .env.",
@@ -99,6 +100,7 @@ TEXTS = {
         "seat_entered": "🟢 Validator entered the active set.",
         "seat_left": "🟠 Validator left the active set — no block-production seat.",
         "sync_unknown_alert": "⚠️ Relay synchronization is unknown on two consecutive checks: target height is missing. Check peers and connectivity, then retry.",
+        "public_sync_unknown_alert": "⚠️ Public API synchronization is unknown on two consecutive checks. This does not diagnose your private relay.",
         "possible_missed_block": "⚠️ Possible missed block in round {round}: last reported block count was zero. Verify via official indexer and logs.",
         "rank_readout": "Rank: {rank}",
         "validator_missing": "🚨 Validator not found. Check VALIDATOR_NAME in .env.",
@@ -220,7 +222,16 @@ def forger_link():
                 peer_ip = peer.rsplit(":", 1)[0].strip("[]")
             except (IndexError, ValueError):
                 continue
-            if local_port == FORGER_PORT and peer_ip == FORGER_PEER_IP:
+            try:
+                parsed_peer = ipaddress.ip_address(peer_ip)
+                parsed_expected = ipaddress.ip_address(FORGER_PEER_IP)
+                if isinstance(parsed_peer, ipaddress.IPv6Address) and parsed_peer.ipv4_mapped:
+                    parsed_peer = parsed_peer.ipv4_mapped
+                if isinstance(parsed_expected, ipaddress.IPv6Address) and parsed_expected.ipv4_mapped:
+                    parsed_expected = parsed_expected.ipv4_mapped
+            except ValueError:
+                continue
+            if local_port == FORGER_PORT and parsed_peer == parsed_expected:
                 return True
         return False
     except (OSError, subprocess.TimeoutExpired):
@@ -370,11 +381,11 @@ def notify_changes(old, now):
     stable = old.get("stable_synced", old.get("synced"))
     unknown_alerted = bool(old.get("sync_unknown_alerted", False))
     if now["synced"] is None and now["sync_candidate_count"] >= 2 and not unknown_alerted:
-        changes.append(tr("sync_unknown_alert"))
+        changes.append(tr("public_sync_unknown_alert" if PUBLIC_MODE else "sync_unknown_alert"))
         unknown_alerted = True
     if now["synced"] is not None and now["sync_candidate_count"] >= 2:
-        if unknown_alerted and now["synced"] is True:
-            changes.append(tr("public_sync_recovered" if PUBLIC_MODE else "sync_recovered"))
+        if unknown_alerted:
+            changes.append(tr(("public_sync_recovered" if now["synced"] else "public_sync_lost") if PUBLIC_MODE else ("sync_recovered" if now["synced"] else "sync_lost")))
         elif stable is not None and stable != now["synced"]:
             changes.append(tr(("public_sync_recovered" if now["synced"] else "public_sync_lost") if PUBLIC_MODE else ("sync_recovered" if now["synced"] else "sync_lost")))
         stable = now["synced"]
@@ -425,6 +436,18 @@ def notify_changes(old, now):
 
 
 def classify_error(exc):
+    # Heartwood returns HTTP 404 with validator_not_found for an unknown name.
+    # HTTPError is also URLError; handle it first to avoid blaming the relay.
+    if isinstance(exc, urllib.error.HTTPError):
+        if exc.code == 404:
+            try:
+                raw = exc.read(8192).decode("utf-8", errors="replace")
+                message = str(json.loads(raw).get("message", ""))
+            except (OSError, ValueError, UnicodeError, AttributeError):
+                message = ""
+            if "validator_not_found" in message or "name_not_found" in message:
+                return "validator_missing"
+        return "check_failed"
     if isinstance(exc, ValueError) and "Validator not found" in str(exc):
         return "validator_missing"
     if (not PUBLIC_MODE and isinstance(exc, (ConnectionRefusedError, urllib.error.URLError,
@@ -433,21 +456,60 @@ def classify_error(exc):
     return "check_failed"
 
 
+def flush_outbox(path):
+    """Persist acknowledgement after every successful Telegram send.
+
+    A crash after Telegram accepts a message but before this save can still
+    cause a duplicate on restart (Telegram provides no idempotency key).
+    """
+    state = safe_json(path)
+    while state.get("_outbox"):
+        send(state["_outbox"][0])
+        state["_outbox"].pop(0)
+        save_json(path, state)
+
+
+def delivery_delay(exc):
+    """Honor Telegram flood-control hints without trusting unbounded delays."""
+    if isinstance(exc, urllib.error.HTTPError) and exc.code == 429:
+        retry = None
+        try:
+            retry = int(exc.headers.get("Retry-After", "")) if exc.headers else None
+        except (TypeError, ValueError):
+            pass
+        if retry is None:
+            try:
+                body = json.loads(exc.read(8192))
+                retry = int(body.get("parameters", {}).get("retry_after", 60))
+            except (OSError, ValueError, AttributeError, TypeError):
+                retry = 60
+        return max(CHECK_SECONDS, min(max(1, retry), 3600))
+    return CHECK_SECONDS
+
+
 def monitor():
     path = STATE_DIR / "status.json"
     error_path = STATE_DIR / "error.json"
     while True:
-        # Collect errors must never be confused with Telegram delivery errors.
+        # First deliver persisted messages: never overwrite an unfinished batch.
+        try:
+            with LOCK:
+                flush_outbox(path)
+        except Exception as exc:
+            LOG.warning("Pending Telegram delivery failed: %s", type(exc).__name__)
+            time.sleep(delivery_delay(exc))
+            continue
         try:
             new = collect()
         except Exception as exc:
             LOG.warning("status collection failed: %s", type(exc).__name__)
             with LOCK:
+                kind = classify_error(exc)
                 previous_error = safe_json(error_path).get("kind")
-                if previous_error != classify_error(exc):
+                if previous_error != kind:
                     try:
-                        send(tr(classify_error(exc)))
-                        save_json(error_path, {"kind": classify_error(exc)})
+                        send(tr(kind))
+                        save_json(error_path, {"kind": kind})
                     except Exception:
                         LOG.warning("Telegram delivery failed while reporting a collection error")
             time.sleep(CHECK_SECONDS)
@@ -457,21 +519,23 @@ def monitor():
             with LOCK:
                 old = safe_json(path)
                 had_error = error_path.exists()
-                if had_error:
-                    send(tr("api_recovered"))
+                messages = [tr("api_recovered")] if had_error else []
                 if not old:
-                    # Initialize alert counters on the first successful sample.
                     if new.get("seated") and new.get("lag") is None:
                         new["missing_attestation_checks"] = 1
-                    send(tr("monitor_start", status=status_text(new)))
+                    messages.append(tr("monitor_start", status=status_text(new)))
                 else:
-                    for message in notify_changes(old, new):
-                        send(message)
+                    messages.extend(notify_changes(old, new))
+                # State and its notifications are committed in one atomic file.
+                new["_outbox"] = messages
                 save_json(path, new)
                 if had_error:
                     error_path.unlink(missing_ok=True)
+                flush_outbox(path)
         except Exception as exc:
             LOG.warning("Telegram delivery/state persistence error: %s", type(exc).__name__)
+            time.sleep(delivery_delay(exc))
+            continue
         time.sleep(CHECK_SECONDS)
 
 
