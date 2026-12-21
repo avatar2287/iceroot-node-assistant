@@ -1,66 +1,95 @@
 # IceRoot Node Assistant
 
-Простой Telegram-помощник оператора IceRoot. Основан на схеме персонального бота валидатора: **шесть кнопок, проверка раз в минуту и уведомления только об изменениях**.
+A small, self-hosted Telegram bot for monitoring **your own IceRoot validator**. Inspired by a field-tested personal monitoring workflow. This community project is **not official IceRoot software**.
 
-**Сообщество, не официальный продукт IceRoot.** Бот ничего не перезапускает, не подписывает транзакции и не просит приватные ключи.
+**Language:** Russian or English in the bot and in alerts. Change any time with `/language`.
 
-## Что показывает
+## Русский
 
-- 🟢 **Статус**: синхронизация relay/API, высота, статус валидатора, ранг, вес голосов, голосующие, раунд и аттестация.
-- 🔄 **Проверить сейчас**: повторная проверка.
-- 🧱 **Блоки и место**: назначение в текущем раунде и позиция.
-- 📋 **Что делать?**: краткие действия.
-- ⚠️ **Возможные проблемы**: типовые ошибки и безопасные первые проверки.
-- 📤 **Отчёт**: текстовая сводка без токена и ключей.
+### Возможности
+Шесть кнопок, как в персональном помощнике:
+- 🟢 **Статус:** синхронизация relay/API, высота, статус валидатора, ранг, голоса, аттестация, версия и назначение в раунд.
+- 🔄 **Проверить сейчас:** повторная проверка.
+- 🧱 **Блоки и место:** назначение и позиция.
+- 📋 **Что делать?:** короткая безопасная подсказка.
+- ⚠️ **Возможные проблемы:** частые неисправности и действия.
+- 📤 **Отчёт:** диагностика без ключей и токена.
 
-Автоматически сообщает о потере/восстановлении синхронизации, отставании/восстановлении аттестации, изменении ранга, статуса, попадании в топ и назначении в раунд. Запоминает предыдущий статус, чтобы не отправлять повторные сообщения каждую минуту.
+Автоматическая проверка каждые **60 секунд**. Сообщения только при изменении синхронизации, аттестации, ранга, места, статуса, назначения в раунд и (если настроено) видимого TCP-соединения relay↔forger. Есть сообщения о восстановлении.
 
-**Важно:** проверка forger-соединения необязательна и работает только с relay-хоста, если оператор задал адрес forger в приватном .env. Без этого показывает «не проверяется». Публичный API видит состояние своего API-узла и данные валидатора, но **не диагностирует ваш локальный relay или forger**.
+### Установка для каждого владельца
 
-## Запуск (Docker)
+На Linux VPS нужны **Git**, **Docker Engine** и **Docker Compose**. Создайте **своего** Telegram-бота в [@BotFather](https://t.me/BotFather), откройте его в Telegram и нажмите **Start**. Найдите свой числовой Telegram chat ID.
 
-Требуется Docker с Compose на Linux. Создайте Telegram-бота через [@BotFather](https://t.me/BotFather), откройте его, нажмите Start. Узнайте числовой chat ID через Telegram ID-бота, которому доверяете (или через Telegram Bot API), и не публикуйте его вместе с токеном.
-
-~~~bash
+```bash
 git clone https://github.com/avatar2287/iceroot-node-assistant.git
 cd iceroot-node-assistant
-cp .env.example .env
-nano .env
-chmod 600 .env
+bash setup.sh
+```
+
+Установщик попросит Telegram-токен, chat ID, имя вашего валидатора, язык `ru`/`en`, режим API и (необязательно) приватный IP forger. Создаст защищённый `.env` и запустит бот. В Telegram отправьте `/start`.
+
+**Режимы:** `local relay` — для установки на том же Linux-хосте, где доступен `127.0.0.1:17669` (Docker использует host network). `public API` — для наблюдения за публичным состоянием валидатора из другого места; он **не знает состояния вашего личного relay**. Не открывайте порт 17669 в интернет.
+
+Если сеть relay↔forger проверяется через `ss`, это только индикатор TCP-соединения, **не доказательство успешной подписи блоков**.
+
+Обновление:
+```bash
+git pull --ff-only
 docker compose up -d --build
-docker compose logs --tail=50
-~~~
+```
 
-В .env укажите **BOT_TOKEN, CHAT_ID, VALIDATOR_NAME**.
+Просмотр: `docker compose logs --tail=50`. Остановка без удаления данных: `docker compose down`.
 
-**Docker Compose использует host networking на Linux**: на relay-хосте это даёт доступ к локальному API \`127.0.0.1:17669\`. Если бот установлен отдельно от relay, укажите \`API_BASE=https://api-testnet.iceroot.com\` для публичного мониторинга. Никогда не открывайте relay API-порт 17669 в интернет.
+Ручная настройка: `cp .env.example .env`, заполните `BOT_TOKEN`, `CHAT_ID`, `VALIDATOR_NAME`, `LANGUAGE=ru` или `en`, затем `chmod 600 .env && docker compose up -d --build`.
 
-**Рекомендация для владельцев relay:** для доступа к локальному API проще запускать bot.py как systemd-службу на самом relay, без Docker, из пользователя, имеющего доступ к локальному API. Python 3.12, сторонние пакеты не нужны.
+### Безопасность
+- Каждый оператор использует собственный токен и chat ID. Бот принимает команды только от указанного чата.
+- Бот **не перезапускает Heartwood, не отправляет транзакции, не читает ключи**.
+- Токен в `.env` — никогда не публикуйте файл, журналы с токеном или приватные IP.
+- Если сервер с ботом выключен, он не сможет сообщить о себе. Для этого нужен внешний мониторинг.
+- Старый бот другого оператора/валидатора не меняется при установке этой копии.
+- Этот отдельный код ещё требует проверки запуска на других реальных узлах; прохождение CI само по себе не является подтверждением работы на всех серверах.
 
-**Для приватной проверки forger** переменная \`FORGER_PEER_IP\` должна быть адресом соединения, видимого с relay, а в системе должен быть установлен \`ss\` (пакет iproute2). Соединение не подтверждает корректность работы forger: проверяйте аттестацию.
+Команды: `/start`, `/status`, `/check`, `/blocks`, `/help`, `/problems`, `/report`, `/language`.
 
-## Без Docker
-
-~~~bash
-python3 bot.py
-~~~
-
-Предварительно экспортируйте переменные из .env через безопасный способ загрузки окружения (не печатайте токен в журналы). Создайте отдельную systemd-службу с \`EnvironmentFile\` и \`Restart=always\`; запускайте под непривилегированным пользователем.
-
-## Безопасность
-
-- Токен и chat ID хранятся только в приватном .env. Не отправляйте их в Discord или GitHub.
-- Только сообщения оператору с заданным CHAT_ID.
-- Никаких команд по перезапуску, правке файлов Heartwood, signing record или платежам.
-- Если хост с ботом отключится целиком, бот не сможет сообщить об этом. Используйте независимый uptime-монитор.
-- Для реальной ноды сначала проверьте /status и сравните с официальными средствами Heartwood.
-
-## Тесты
-
-~~~bash
-BOT_TOKEN=123456789:abcdefghijklmnopqrstuvwxyz CHAT_ID=123456789 VALIDATOR_NAME=example python3 -m unittest discover -s tests -v
-~~~
+---
 
 ## English
 
-Self-hosted, read-only Telegram assistant for one IceRoot validator. Six simple buttons, minute-by-minute checks and change-only alerts. Configure your own Telegram token, chat ID and validator name. Russian interface. Local relay status requires access to its loopback API; public API cannot show private host health.
+A **simple read-only Telegram assistant for one validator**, with **six buttons**, 60-second polling, and notifications only when something changes. Alerts include safe next steps. Each operator runs their own copy with their own token, Telegram chat ID and validator name. Choose `LANGUAGE=en` or switch inside Telegram with `/language`.
+
+### Features
+- 🟢 Status: sync, height, validator rank/status, voting weight, voters, attestation, software release, round assignment.
+- 🔄 Check now: refresh.
+- 🧱 Blocks & rank: current-round assignment, position and reported blocks.
+- 📋 What to do?: short advice.
+- ⚠️ Common issues: basic troubleshooting.
+- 📤 Report: shareable report without secrets.
+- Automatic change/recovery alerts; optional local relay-to-forger TCP connection hint.
+
+### Quick install (Linux + Docker)
+Install Git, Docker Engine, Docker Compose. Create your own bot via [@BotFather](https://t.me/BotFather), open a chat with it and press Start. Obtain your numeric Telegram chat ID.
+
+```bash
+git clone https://github.com/avatar2287/iceroot-node-assistant.git
+cd iceroot-node-assistant
+bash setup.sh
+```
+
+The installer asks for your token, chat ID, validator identifier, language and whether you are running **on the relay host** (local API) or **on another machine** (public API). It creates a private `.env` (mode 0600) and starts Docker.
+
+For a manual setup, copy `.env.example` to `.env`, fill it in, and run `chmod 600 .env && docker compose up -d --build`.
+
+Logs: `docker compose logs --tail=50`. Update: `git pull --ff-only && docker compose up -d --build`.
+
+### Security and scope
+- Local relay mode requires running on the Linux relay host with API reachable at `127.0.0.1:17669` via Docker host networking. **Never expose this port to the internet**.
+- Public API reports public proxy/network state, **not your private node health**.
+- Forger TCP link observation is optional and is not proof of successful block signing.
+- No private keys, signing operations, service restarts or transactions. An entirely failed host cannot send its own alert: use an external uptime monitor.
+- This is a community project, not an official IceRoot release. Verify against your Heartwood version.
+
+Tests: `python3 -m unittest discover -s tests -v`.
+
+MIT License.
