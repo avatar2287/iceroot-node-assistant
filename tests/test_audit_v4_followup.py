@@ -82,6 +82,7 @@ class AuditV4Followup(unittest.TestCase):
     def test_partial_send_persists_only_unsent_alert(self):
         old = state(True, True)
         now = state(False, False)
+        now["status"] = "resigned"  # two independent alerts in the first cycle
         with tempfile.TemporaryDirectory() as folder, patch.object(bot, "STATE_DIR", Path(folder)):
             path = Path(folder) / "status.json"
             bot.save_json(path, old)
@@ -99,6 +100,8 @@ class AuditV4Followup(unittest.TestCase):
                     bot.time, "sleep", side_effect=[None, None, KeyboardInterrupt]):
                 with self.assertRaises(KeyboardInterrupt):
                     bot.monitor()
+            self.assertEqual(calls[0], 3)  # second alert retried, first not resent
+            self.assertEqual(len(delivered), 2)
             self.assertEqual(len(delivered), len(set(delivered)), delivered)
             self.assertEqual(bot.safe_json(path).get("_outbox"), [])
 
