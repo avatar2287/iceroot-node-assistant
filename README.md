@@ -64,13 +64,13 @@ docker compose up -d --build
 
 ### Ограничения BETA
 
-- Автоматические уведомления о **пропущенных слотах** используют read-only индексер IceRoot (`/search/missed-slots`). Бот сообщает **только о новых подтверждённых пропусках**, а не об успешных блоках: требует повторного появления той же записи и минимум 6 последующих индексированных блоков. При первом запуске старые пропуски не рассылаются. Если индексер недоступен или отстаёт, предупреждение может задержаться или не прийти; кнопка «🧱 Блоки и место» показывает текущий раунд, но не доказывает успешную подпись.
+- Автоматический контроль пропущенных слотов использует индексер IceRoot (`/search/missed-slots`) и **подтверждённую высоту финализации** из `/network/status`. Бот требует два одинаковых наблюдения, не сообщает об успешных блоках и **объединяет пропуски в один инцидент**: первое предупреждение, затем максимум одна сводка в час и сообщение о восстановлении после трёх здоровых раундов. При первом запуске старые события не рассылаются. Статус/отчёт показывают, доступен ли индексер; после 30 минут недоступности приходит отдельное предупреждение. Полнота истории при длительном простое всё ещё ограничена пагинацией (до 500 записей).
 - Аттестация forger и видимое TCP-соединение **не доказывают**, что блоки успешно создаются; при подозрении сверяйте официальный индексер и логи.
 - Фоновый мониторинг использует сохраняемую очередь уведомлений: при частичном отказе Telegram успешно подтверждённые сообщения не отправляются повторно. Но при сбое **между получением Telegram и фиксацией подтверждения** возможен дубль. Ошибки самого опроса API пока доставляются отдельно, без этой очереди.
 - Не подтверждены полноценная сборка Docker на чистой Ubuntu 24.04 и полнота аттестаций в публичном API; публичный режим не диагностирует ваш собственный relay.
 - Не используйте проект как единственный источник контроля состояния валидатора.
 
-Для тестнета по умолчанию используется `https://api-testnet.iceroot.com/indexer/api`. Установите `INDEXER_API_BASE` для своего индексера, если нужно; пустое значение отключает контроль пропущенных слотов. Проверка индексера не требует приватных ключей.\n\n### Безопасность
+Для тестнета по умолчанию используется `https://api-testnet.iceroot.com/indexer/api`. Для собственного индексера укажите `INDEXER_API_BASE=http://127.0.0.1:17670/api` (локальный порт должен оставаться закрытым для интернета); пустое значение отключает контроль пропущенных слотов. Проверка индексера не требует приватных ключей.\n\n### Безопасность
 - Каждый оператор использует собственный токен и chat ID. Бот принимает команды только от указанного чата.
 - Бот **не перезапускает Heartwood, не отправляет транзакции, не читает ключи**.
 - Токен в `.env` — никогда не публикуйте файл, журналы с токеном или приватные IP.
@@ -127,13 +127,13 @@ Logs: `docker compose logs --tail=50`. Update: `git pull --ff-only && docker com
 
 ### BETA limitations
 
-- Automatic **missed-slot alerts** use the read-only IceRoot indexer (`/search/missed-slots`). The bot warns **only about newly observed missed slots**, never successful blocks: it requires the same record on two polls and at least 6 additional indexed blocks. Initial startup never replays old misses. If the indexer is unavailable or lagging, an alert may be late or absent. The Blocks button reports current-round data, not proof of successful signing.
+- Automatic missed-slot alerts use the read-only indexer (`/search/missed-slots`) and the **finalized height** from `/network/status`. Two identical observations are required. Successful blocks are silent. Repeated misses are **grouped into an incident**: one initial warning, at most one hourly summary, and a recovery notice after three healthy rounds. Historic misses are ignored on initial startup. Status/report reflect indexer availability; after 30 minutes of monitoring failure, one warning is sent. Backfill is bounded to five pages (up to 500 records), so extended outages may still conceal older events.
 - Forger attestation and a visible TCP link **do not prove successful block production**; use the official indexer and logs for confirmation.
 - A persisted notification outbox avoids resending already acknowledged messages after partial failures. However, a crash **after Telegram receives a message but before local acknowledgement** may still duplicate it. API-collection failure alerts currently use a separate delivery path.
 - Live Docker deployment on a clean Ubuntu 24.04 host and completeness of public-API attestation data remain unverified. Public mode cannot diagnose your private relay.
 - Do not rely on this assistant as your only monitoring system.
 
-Testnet uses `https://api-testnet.iceroot.com/indexer/api` by default. Set `INDEXER_API_BASE` to a trusted custom indexer, or leave it empty to disable missed-slot alerts. No private keys are needed.\n\n### Security and scope
+Testnet uses `https://api-testnet.iceroot.com/indexer/api` by default. Set `INDEXER_API_BASE=http://127.0.0.1:17670/api` for a locally hosted indexer (do not expose its port), or leave it empty to disable missed-slot alerts. No private keys are needed.\n\n### Security and scope
 - Local relay mode requires running on the Linux relay host with API reachable at `127.0.0.1:17669` via Docker host networking. **Never expose this port to the internet**.
 - Public API reports public proxy/network state, **not your private node health**.
 - Forger TCP link observation is optional and is not proof of successful block signing.
