@@ -15,6 +15,8 @@ it never connects to a private relay and never requests wallet or validator keys
 - shows network height, protocol, Heartwood release and finality lag;
 - lists the current Top-53;
 - explains frequent node symptoms and safe first checks in plain language;
+- optionally runs a read-only local probe on relay and forger hosts for service, doctor,
+  disk, memory, clock, sync and link checks;
 - supports English and Russian;
 - stores only Telegram numeric ID, language, subscriptions and alert deduplication state.
 
@@ -30,9 +32,12 @@ by an independent uptime monitor.
 | `/unwatch <name or address>` | Remove a validator |
 | `/list` | Show subscriptions |
 | `/status [name]` | Show validator status |
+| `/health` | Combined network and subscribed-validator health |
 | `/network` | Show chain and finality status |
 | `/top` | Show the current Top-53 |
 | `/problems` | Safe troubleshooting guide |
+| `/local` | Local read-only probe installation |
+| `/id` | Show the private operator chat ID for probe setup |
 | `/language` | Switch English/Russian |
 | `/delete_me` | Delete the user's stored data |
 
@@ -52,8 +57,8 @@ docker compose logs -f --tail=100
 ```
 
 Set only `BOT_TOKEN` for a normal installation. Leave the official API URL unchanged.
-Open your bot in Telegram, send `/start`, choose a language, then use `/watch apxat` (or
-another validator).
+Open your bot in Telegram, send `/start`, choose a language, then use
+`/watch <validator-name>`.
 
 Update safely:
 
@@ -110,6 +115,22 @@ sudo journalctl -u iceroot-node-assistant -f
 - Run only one polling instance per Telegram token.
 - Review [SECURITY.md](SECURITY.md) before reporting a vulnerability.
 
+## Full operator monitoring (optional)
+
+Public APIs cannot see a private server's disk, RAM, process state or relay↔forger socket.
+For those checks, install the optional probe on each Heartwood host using
+[the local probe guide](docs/LOCAL_PROBE.md).
+
+The probe executes only official read-only commands: `heartwood status ... --json` and
+`heartwood doctor ... --json --hide-identity`. It adds disk and available-memory checks,
+sends alerts only when a finding changes, sends recovery notices, and emits a periodic
+heartbeat. A relay and a separate forger can use different `PROBE_LABEL` values and send to
+the same private operator chat.
+
+Do not grant the probe root access. It must run as the existing Heartwood user. Docker is
+recommended for the public bot, but the local probe should run as a systemd **user** service
+so Heartwood can inspect its own user units without exposing the Docker host.
+
 ## Data sources and polling
 
 The implementation uses documented, read-only endpoints at
@@ -152,10 +173,12 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). The project is licensed under the MIT Li
 IceRoot Node Assistant — самостоятельный Telegram-помощник для операторов валидаторов и
 голосующих. Каждый желающий разворачивает своего бота и хранит токен у себя.
 
-Бот читает только официальные публичные API тестнета. Он не имеет доступа к relay/forger,
-не хранит ключи, ничего не перезапускает и не отправляет транзакции. Основные функции:
+Бот читает официальные публичные API тестнета, не хранит ключи, ничего не перезапускает и не
+отправляет транзакции. Основные функции:
 подписка на несколько валидаторов, ранг и Top‑53, голоса, аттестация, пропущенные слоты,
-статус сети, финальность, Top‑53 и понятные подсказки при частых проблемах.
+статус сети, финальность, Top‑53 и понятные подсказки при частых проблемах. Для оператора
+доступен необязательный локальный probe: он ставится отдельно на relay и forger, проверяет
+сервисы, `heartwood doctor`, диск, RAM, часы и связь, но работает только на чтение.
 
 Самый простой запуск: создайте бота через `@BotFather`, выполните раздел **Quick start with
 Docker**, впишите токен в `.env`, затем отправьте боту `/start` и `/watch <имя>`.

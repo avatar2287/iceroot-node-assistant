@@ -20,12 +20,16 @@ async def run() -> None:
     db = Database(settings.database_path)
     await db.connect()
     api = IceRootAPI(str(settings.iceroot_api_base), settings.iceroot_network)
-    bot = Bot(settings.bot_token, default=DefaultBotProperties(link_preview_is_disabled=True))
+    bot = Bot(
+        settings.bot_token, default=DefaultBotProperties(link_preview_is_disabled=True)
+    )
     dispatcher = build_dispatcher(api, db, settings)
     monitor = Monitor(bot, api, db, settings.poll_interval_seconds)
     task = asyncio.create_task(monitor.run())
     try:
-        await dispatcher.start_polling(bot, allowed_updates=dispatcher.resolve_used_update_types())
+        await dispatcher.start_polling(
+            bot, allowed_updates=dispatcher.resolve_used_update_types()
+        )
     finally:
         await monitor.stop()
         await task
@@ -39,4 +43,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

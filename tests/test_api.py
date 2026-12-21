@@ -15,5 +15,7 @@ async def test_network_request_contains_identifier() -> None:
     finally:
         await api.close()
     assert reply["metadata"]["round"] == 42
-    assert route.calls[0].request.content == b'{"network_identifier":{"blockchain":"iceroot","network":"testnet"}}'
-
+    assert (
+        route.calls[0].request.content
+        == b'{"network_identifier":{"blockchain":"iceroot","network":"testnet"}}'
+    )

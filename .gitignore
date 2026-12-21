@@ -1,7 +1,9 @@
 .env
+.env.probe
 *.sqlite3
 *.sqlite3-*
 data/
+probe-state.json
 .venv/
 __pycache__/
 *.py[cod]

@@ -48,25 +48,43 @@ class Database:
 
     async def ensure_user(self, telegram_id: int) -> None:
         async with aiosqlite.connect(self.path) as db:
-            await db.execute("INSERT OR IGNORE INTO users(telegram_id) VALUES (?)", (telegram_id,))
+            await db.execute(
+                "INSERT OR IGNORE INTO users(telegram_id) VALUES (?)", (telegram_id,)
+            )
             await db.commit()
 
     async def language(self, telegram_id: int) -> str:
         await self.ensure_user(telegram_id)
         async with aiosqlite.connect(self.path) as db:
-            row = await (await db.execute("SELECT language FROM users WHERE telegram_id=?", (telegram_id,))).fetchone()
+            row = await (
+                await db.execute(
+                    "SELECT language FROM users WHERE telegram_id=?", (telegram_id,)
+                )
+            ).fetchone()
         return str(row[0]) if row else "en"
 
     async def set_language(self, telegram_id: int, language: str) -> None:
         await self.ensure_user(telegram_id)
         async with aiosqlite.connect(self.path) as db:
-            await db.execute("UPDATE users SET language=? WHERE telegram_id=?", (language, telegram_id))
+            await db.execute(
+                "UPDATE users SET language=? WHERE telegram_id=?",
+                (language, telegram_id),
+            )
             await db.commit()
 
-    async def add_watch(self, telegram_id: int, name: str, address: str, max_watches: int) -> bool:
+    async def add_watch(
+        self, telegram_id: int, name: str, address: str, max_watches: int
+    ) -> bool:
         await self.ensure_user(telegram_id)
         async with aiosqlite.connect(self.path) as db:
-            count = (await (await db.execute("SELECT COUNT(*) FROM watches WHERE telegram_id=?", (telegram_id,))).fetchone())[0]
+            count = (
+                await (
+                    await db.execute(
+                        "SELECT COUNT(*) FROM watches WHERE telegram_id=?",
+                        (telegram_id,),
+                    )
+                ).fetchone()
+            )[0]
             if count >= max_watches:
                 return False
             await db.execute(
@@ -96,7 +114,9 @@ class Database:
             rows = await (await db.execute(query, params)).fetchall()
         return [dict(row) for row in rows]
 
-    async def update_state(self, telegram_id: int, key: str, state: dict[str, Any]) -> None:
+    async def update_state(
+        self, telegram_id: int, key: str, state: dict[str, Any]
+    ) -> None:
         async with aiosqlite.connect(self.path) as db:
             await db.execute(
                 "UPDATE watches SET last_state=? WHERE telegram_id=? AND validator_key=?",
@@ -116,7 +136,29 @@ class Database:
     async def delete_user(self, telegram_id: int) -> None:
         async with aiosqlite.connect(self.path) as db:
             await db.execute("DELETE FROM watches WHERE telegram_id=?", (telegram_id,))
-            await db.execute("DELETE FROM seen_events WHERE telegram_id=?", (telegram_id,))
+            await db.execute(
+                "DELETE FROM seen_events WHERE telegram_id=?", (telegram_id,)
+            )
             await db.execute("DELETE FROM users WHERE telegram_id=?", (telegram_id,))
             await db.commit()
 
+    async def app_state(self, key: str) -> dict[str, Any] | None:
+        async with aiosqlite.connect(self.path) as db:
+            row = await (
+                await db.execute("SELECT value FROM app_state WHERE key=?", (key,))
+            ).fetchone()
+        if not row:
+            return None
+        try:
+            value = json.loads(row[0])
+            return value if isinstance(value, dict) else None
+        except json.JSONDecodeError:
+            return None
+
+    async def set_app_state(self, key: str, value: dict[str, Any]) -> None:
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute(
+                "INSERT INTO app_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (key, json.dumps(value, separators=(",", ":"))),
+            )
+            await db.commit()

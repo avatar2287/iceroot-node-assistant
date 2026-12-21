@@ -23,12 +23,16 @@ class IceRootAPI:
 
     @property
     def network_identifier(self) -> dict[str, dict[str, str]]:
-        return {"network_identifier": {"blockchain": "iceroot", "network": self.network}}
+        return {
+            "network_identifier": {"blockchain": "iceroot", "network": self.network}
+        }
 
     async def close(self) -> None:
         await self.client.aclose()
 
-    async def _post(self, path: str, payload: dict[str, Any], attempts: int = 3) -> dict[str, Any]:
+    async def _post(
+        self, path: str, payload: dict[str, Any], attempts: int = 3
+    ) -> dict[str, Any]:
         last: Exception | None = None
         for attempt in range(attempts):
             try:
@@ -44,14 +48,19 @@ class IceRootAPI:
                 last = exc
                 if attempt + 1 < attempts:
                     await asyncio.sleep(2**attempt)
-        raise IceRootAPIError(type(last).__name__ if last else "request_failed") from last
+        raise IceRootAPIError(
+            type(last).__name__ if last else "request_failed"
+        ) from last
 
     async def network_status(self) -> dict[str, Any]:
         return await self._post("/api/network/status", self.network_identifier)
 
     async def validator(self, identifier: str) -> dict[str, Any]:
         field = "address" if identifier.lower().startswith("tice1") else "name"
-        payload = {**self.network_identifier, "validator_identifier": {field: identifier}}
+        payload = {
+            **self.network_identifier,
+            "validator_identifier": {field: identifier},
+        }
         return await self._post("/api/validator", payload)
 
     async def validator_list(self, limit: int = 100, offset: int = 0) -> dict[str, Any]:
@@ -74,8 +83,10 @@ class IceRootAPI:
 
     async def latest_release(self) -> dict[str, Any]:
         url = "https://api.github.com/repos/iceroot-network/heartwood-core/releases/latest"
-        response = await self.client.get(url)
-        response.raise_for_status()
-        body = response.json()
-        return body if isinstance(body, dict) else {}
-
+        try:
+            response = await self.client.get(url)
+            response.raise_for_status()
+            body = response.json()
+            return body if isinstance(body, dict) else {}
+        except (httpx.HTTPError, ValueError) as exc:
+            raise IceRootAPIError("release_check_failed") from exc

@@ -16,3 +16,31 @@ class Settings(BaseSettings):
     commands_per_minute: int = Field(default=20, ge=5, le=120)
     log_level: str = "INFO"
 
+
+class ProbeSettings(BaseSettings):
+    """Settings for a read-only probe installed on a relay or forger host."""
+
+    model_config = SettingsConfigDict(env_file=".env.probe", extra="ignore")
+
+    bot_token: str = Field(min_length=20)
+    operator_chat_id: int
+    iceroot_network: str = "testnet"
+    probe_label: str = "IceRoot node"
+    probe_language: str = Field(default="en", pattern="^(en|ru)$")
+    heartwood_bin: Path = Path("/home/iceroot/.local/bin/heartwood")
+    heartwood_role: str = Field(
+        default="all", pattern="^(all|relay|forger|indexer|core)$"
+    )
+    probe_interval_seconds: int = Field(default=60, ge=30, le=3600)
+    probe_state_path: Path = Field(
+        default_factory=lambda: (
+            Path.home() / ".local/state/iceroot-node-assistant/probe-state.json"
+        )
+    )
+    probe_disk_path: Path = Path("/")
+    disk_warn_percent: int = Field(default=85, ge=50, le=99)
+    disk_fail_percent: int = Field(default=95, ge=60, le=100)
+    memory_warn_percent_available: int = Field(default=15, ge=1, le=50)
+    memory_fail_percent_available: int = Field(default=5, ge=1, le=25)
+    probe_heartbeat_hours: int = Field(default=24, ge=1, le=168)
+    log_level: str = "INFO"

@@ -11,7 +11,12 @@ def test_validator_state() -> None:
             "name": "example",
             "address": "tice1example",
             "status": "active",
-            "ranking": {"rank": 8, "within_cutoff": True, "vote_weight": "1000000000000000000", "voters": 12},
+            "ranking": {
+                "rank": 8,
+                "within_cutoff": True,
+                "vote_weight": "1000000000000000000",
+                "voters": 12,
+            },
             "attestation": {"round": 100, "release": "v0.2.0-testnet.1"},
         }
     }
@@ -27,9 +32,13 @@ def test_network_format() -> None:
         {
             "current_block_identifier": {"index": 1000},
             "sync_status": {"target_index": 999, "synced": True},
-            "metadata": {"protocol_version": 3, "release": "v0.2.0-testnet.1", "round": 20, "finalized_height": 990},
+            "metadata": {
+                "protocol_version": 3,
+                "release": "v0.2.0-testnet.1",
+                "round": 20,
+                "finalized_height": 990,
+            },
         },
     )
     assert "Height: 1000" in text
     assert "Finality lag: 10 blocks" in text
-

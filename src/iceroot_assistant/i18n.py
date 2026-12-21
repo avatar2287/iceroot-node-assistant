@@ -4,7 +4,6 @@ import json
 from functools import lru_cache
 from importlib.resources import files
 
-
 SUPPORTED = {"en", "ru"}
 
 
@@ -19,4 +18,3 @@ def tr(language: str, key: str, **values: object) -> str:
     catalog = _catalog(language)
     template = catalog.get(key) or _catalog("en").get(key) or key
     return template.format(**values)
-

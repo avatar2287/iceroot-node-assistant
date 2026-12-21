@@ -18,5 +18,7 @@ jobs:
           cache: pip
       - run: pip install -e '.[test]'
       - run: pytest -q
+      - run: ruff check src tests
+      - run: ruff format --check src tests
       - run: python -m compileall -q src
 

@@ -1,0 +1,22 @@
+[Unit]
+Description=IceRoot read-only local health probe
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.config/iceroot-node-assistant/probe.env
+ExecStart=/opt/iceroot-node-assistant/.venv/bin/python -m iceroot_assistant.probe
+Restart=on-failure
+RestartSec=15
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/.local/state/iceroot-node-assistant
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=true
+
+[Install]
+WantedBy=default.target
+

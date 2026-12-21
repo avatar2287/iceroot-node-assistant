@@ -18,10 +18,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest>=8,<9", "pytest-asyncio>=0.24,<1", "respx>=0.21,<1"]
+test = ["pytest>=8,<9", "pytest-asyncio>=0.24,<1", "respx>=0.21,<1", "ruff>=0.8,<1"]
 
 [project.scripts]
 iceroot-assistant = "iceroot_assistant.__main__:main"
+iceroot-probe = "iceroot_assistant.probe:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/iceroot_assistant"]

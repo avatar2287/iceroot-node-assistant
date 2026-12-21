@@ -33,19 +33,56 @@ def changes(language: str, old: dict[str, Any], new: dict[str, Any]) -> list[str
     if old.get("cutoff") != new.get("cutoff"):
         key = "alert_cutoff_in" if new["cutoff"] else "alert_cutoff_out"
         alerts.append(tr(language, key, name=name, rank=new["rank"]))
-    elif old.get("rank") != new.get("rank") and abs(int(old.get("rank") or 0) - new["rank"]) >= 3:
-        alerts.append(tr(language, "alert_rank", name=name, old=old.get("rank", "—"), new=new["rank"]))
+    elif (
+        old.get("rank") != new.get("rank")
+        and abs(int(old.get("rank") or 0) - new["rank"]) >= 3
+    ):
+        alerts.append(
+            tr(
+                language,
+                "alert_rank",
+                name=name,
+                old=old.get("rank", "—"),
+                new=new["rank"],
+            )
+        )
     if abs(int(old.get("voters") or 0) - new["voters"]) >= 10:
-        alerts.append(tr(language, "alert_voters", name=name, old=old.get("voters", "—"), new=new["voters"]))
+        alerts.append(
+            tr(
+                language,
+                "alert_voters",
+                name=name,
+                old=old.get("voters", "—"),
+                new=new["voters"],
+            )
+        )
     if _weight_change_percent(str(old.get("weight_raw", "0")), new["weight_raw"]) >= 10:
-        alerts.append(tr(language, "alert_weight", name=name, old=old.get("weight", "—"), new=new["weight"]))
+        alerts.append(
+            tr(
+                language,
+                "alert_weight",
+                name=name,
+                old=old.get("weight", "—"),
+                new=new["weight"],
+            )
+        )
     if old.get("status") != new.get("status"):
-        alerts.append(tr(language, "alert_status", name=name, old=old.get("status", "—"), new=new["status"]))
+        alerts.append(
+            tr(
+                language,
+                "alert_status",
+                name=name,
+                old=old.get("status", "—"),
+                new=new["status"],
+            )
+        )
     old_lag, new_lag = int(old.get("lag") or 0), int(new.get("lag") or 0)
     if new_lag >= 2 and old_lag < 2:
         alerts.append(tr(language, "alert_attestation", name=name, lag=new_lag))
     elif new_lag < 2 and old_lag >= 2:
-        alerts.append(tr(language, "alert_recovered", name=name, round=new["attestation"]))
+        alerts.append(
+            tr(language, "alert_recovered", name=name, round=new["attestation"])
+        )
     return alerts
 
 
@@ -77,6 +114,7 @@ class Monitor:
         await self._check_release(watches)
         network = await self.api.network_status()
         network_round = int((network.get("metadata") or {}).get("round") or 0)
+        await self._check_finality(watches)
         missed: list[dict[str, Any]] = []
         try:
             missed = (await self.api.missed_slots(100)).get("missed_slots") or []
@@ -88,7 +126,9 @@ class Monitor:
             key = str(watch["validator_key"])
             if key not in cache:
                 try:
-                    cache[key] = validator_state(await self.api.validator(key), network_round)
+                    cache[key] = validator_state(
+                        await self.api.validator(key), network_round
+                    )
                 except IceRootAPIError:
                     continue
             state = cache[key]
@@ -111,6 +151,38 @@ class Monitor:
                     )
             await self.db.update_state(int(watch["telegram_id"]), key, state)
 
+    async def _check_finality(self, watches: list[dict[str, Any]]) -> None:
+        try:
+            stall = await self.api.finality_stall()
+        except IceRootAPIError:
+            return
+        current = {
+            "level": str(stall.get("level") or "unknown"),
+            "rounds": int(stall.get("rounds_since_progress") or 0),
+            "height": stall.get("last_finalized_at", "—"),
+        }
+        for telegram_id in {int(item["telegram_id"]) for item in watches}:
+            key = f"network-finality:{telegram_id}"
+            old = await self.db.app_state(key)
+            if (not old and current["level"] != "ok") or (
+                old and old.get("level") != current["level"]
+            ):
+                language = await self.db.language(telegram_id)
+                if current["level"] == "ok":
+                    message = tr(
+                        language, "alert_finality_recovered", height=current["height"]
+                    )
+                else:
+                    message = tr(
+                        language,
+                        "alert_finality_stall",
+                        level=current["level"],
+                        rounds=current["rounds"],
+                        height=current["height"],
+                    )
+                await self.bot.send_message(telegram_id, message)
+            await self.db.set_app_state(key, current)
+
     async def _check_release(self, watches: list[dict[str, Any]]) -> None:
         now = time.monotonic()
         if now - self._last_release_check < 300:
@@ -118,7 +190,7 @@ class Monitor:
         self._last_release_check = now
         try:
             release = await self.api.latest_release()
-        except Exception:
+        except IceRootAPIError:
             log.warning("GitHub release check unavailable")
             return
         tag = str(release.get("tag_name") or "")
@@ -129,5 +201,6 @@ class Monitor:
             return
         for telegram_id in {int(item["telegram_id"]) for item in watches}:
             language = await self.db.language(telegram_id)
-            await self.bot.send_message(telegram_id, tr(language, "alert_release", tag=tag, url=url))
-
+            await self.bot.send_message(
+                telegram_id, tr(language, "alert_release", tag=tag, url=url)
+            )
