@@ -81,7 +81,7 @@ class AuditV4Followup(unittest.TestCase):
 
     def test_partial_send_persists_only_unsent_alert(self):
         old = state(True, True)
-        now = state(False, False)
+        now = state(True, False)
         now["status"] = "resigned"  # two independent alerts in the first cycle
         with tempfile.TemporaryDirectory() as folder, patch.object(bot, "STATE_DIR", Path(folder)):
             path = Path(folder) / "status.json"
