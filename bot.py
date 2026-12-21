@@ -39,8 +39,10 @@ TEXTS = {
         "synced": "синхронизирован ✅", "unsynced": "нет синхронизации ❌",
         "unknown": "неизвестно", "link_up": "соединение видно ✅",
         "link_down": "соединение не обнаружено ⚠️", "link_na": "не проверяется",
+        "attestation_fresh": "аттестация свежая ✅ (TCP не проверяется)",
         "sync_problem": "🔴 Проблема: relay не синхронизирован.\nЧто делать: проверьте через 5 минут. Если проблема осталась — отправьте «📤 Отчёт» оператору.",
         "link_problem": "⚠️ Не видно соединения forger с relay.\nЧто делать: проверьте сеть и службы на обоих серверах. Не запускайте второй forger.",
+        "lag_unknown": "⚠️ Свежесть аттестации неизвестна. Проверьте данные валидатора и связь с relay.",
         "lag_problem": "🔴 Аттестация отстаёт на {lag} раунд(а).\nЧто делать: повторите проверку через 2 минуты, затем проверьте связь relay↔forger.",
         "assigned": "🧱 Валидатор назначен в текущий раунд. Вмешиваться не нужно.",
         "ok": "✅ Явных проблем по доступным данным нет. Ничего делать не нужно.",
@@ -71,8 +73,10 @@ TEXTS = {
         "synced": "synchronized ✅", "unsynced": "not synchronized ❌",
         "unknown": "unknown", "link_up": "connection detected ✅",
         "link_down": "no connection detected ⚠️", "link_na": "not configured",
+        "attestation_fresh": "attestation is fresh ✅ (TCP not checked)",
         "sync_problem": "🔴 Problem: relay is not synchronized.\nAction: check again in 5 minutes. If it persists, share the 📤 Report with your operator.",
         "link_problem": "⚠️ No relay–forger connection detected.\nAction: check networking and services on both hosts. Do not start a second forger.",
+        "lag_unknown": "⚠️ Attestation freshness is unknown. Check validator data and relay connectivity.",
         "lag_problem": "🔴 Attestation is {lag} rounds behind.\nAction: retry in 2 minutes, then check relay↔forger connectivity.",
         "assigned": "🧱 Validator is assigned to the current round. No action is needed.",
         "ok": "✅ No obvious issues in available data. No action needed.",
@@ -169,7 +173,19 @@ def forger_link():
         if p.returncode != 0:
             return None
         for line in p.stdout.splitlines():
-            if re.search(re.escape(FORGER_PEER_IP) + r":" + str(FORGER_PORT) + r"\b", line):
+            # ss columns end with LOCAL:PORT and PEER:EPHEMERAL_PORT.
+            # A forger connects OUTBOUND to relay P2P:17668, so its
+            # remote port is ephemeral, not necessarily 17668.
+            fields = line.split()
+            if len(fields) < 2:
+                continue
+            local, peer = fields[-2], fields[-1]
+            try:
+                local_port = int(local.rsplit(":", 1)[1])
+                peer_ip = peer.rsplit(":", 1)[0].strip("[]")
+            except (IndexError, ValueError):
+                continue
+            if local_port == FORGER_PORT and peer_ip == FORGER_PEER_IP:
                 return True
         return False
     except (OSError, subprocess.TimeoutExpired):
@@ -217,7 +233,9 @@ def collect():
     }
 
 
-def show_link(value):
+def show_link(value, lag=None):
+    if value is None and lag is not None and lag <= 2:
+        return tr("attestation_fresh")
     return tr("link_up" if value is True else "link_down" if value is False else "link_na")
 
 
@@ -230,6 +248,8 @@ def advice(s):
         return tr("lag_problem", lag=s["lag"])
     if s["in_round"]:
         return tr("assigned")
+    if s["lag"] is None:
+        return tr("lag_unknown")
     return tr("ok")
 
 
@@ -238,7 +258,7 @@ def status_text(s):
               sync=tr("synced" if s["synced"] is True else
                       "unsynced" if s["synced"] is False else "unknown"),
               height=s["height"], target=s["target"],
-              forger=show_link(s["forger"]), status=s["status"], rank=s["rank"],
+              forger=show_link(s["forger"], s["lag"]), status=s["status"], rank=s["rank"],
               weight=s["weight"], voters=s["voters"], round=s["round"],
               attestation=s["attestation"], version=s["version"],
               assignment=tr("position", position=s["position"]) if s["in_round"]

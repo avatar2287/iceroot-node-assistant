@@ -65,6 +65,29 @@ class BotTests(unittest.TestCase):
     def test_report_does_not_embed_token(self):
         self.assertNotIn(bot.TOKEN, bot.report_text(self.state()))
 
+    def test_inferred_forger_attestation_not_socket(self):
+        bot.LANGUAGE = "en"
+        self.assertIn("attestation is fresh", bot.show_link(None, 0))
+        self.assertIn("not configured", bot.show_link(None, None))
+
+    def test_ss_forger_uses_peer_ip_and_local_listen_port(self):
+        from types import SimpleNamespace
+        line = "0 0 10.90.0.1:17668 10.90.0.2:43918"
+        with patch.object(bot, "FORGER_PEER_IP", "10.90.0.2"), \
+             patch.object(bot, "FORGER_PORT", 17668), \
+             patch.object(bot.subprocess, "run", return_value=SimpleNamespace(
+                 returncode=0, stdout=line)):
+            self.assertTrue(bot.forger_link())
+
+    def test_ss_other_peer_is_not_forger(self):
+        from types import SimpleNamespace
+        line = "0 0 10.90.0.1:17668 10.90.0.9:44118"
+        with patch.object(bot, "FORGER_PEER_IP", "10.90.0.2"), \
+             patch.object(bot, "FORGER_PORT", 17668), \
+             patch.object(bot.subprocess, "run", return_value=SimpleNamespace(
+                 returncode=0, stdout=line)):
+            self.assertFalse(bot.forger_link())
+
     def test_forger_not_configured(self):
         with patch.object(bot, "FORGER_PEER_IP", ""):
             self.assertIsNone(bot.forger_link())

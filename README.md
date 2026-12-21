@@ -17,6 +17,10 @@ A small, self-hosted Telegram bot for monitoring **your own IceRoot validator**.
 
 Автоматическая проверка каждые **60 секунд**. Сообщения только при изменении синхронизации, аттестации, ранга, места, статуса, назначения в раунд и (если настроено) видимого TCP-соединения relay↔forger. Есть сообщения о восстановлении.
 
+### Подключение forger — без дополнительных ботов
+
+**Forger подключается автоматически по свежести аттестации.** Для этого владельцу достаточно указать своё имя валидатора и выбрать локальный relay в установщике. Приватный IP forger не обязателен; он нужен только для дополнительной проверки TCP-соединения. Подробности с примерами команд на обоих языках: **[Как подключить forger / Forger guide](docs/FORGER.md)**.
+
 ### Установка для каждого владельца
 
 На Linux VPS нужны **Git**, **Docker Engine** и **Docker Compose**. Создайте **своего** Telegram-бота в [@BotFather](https://t.me/BotFather), откройте его в Telegram и нажмите **Start**. Найдите свой числовой Telegram chat ID.
@@ -67,6 +71,10 @@ A **simple read-only Telegram assistant for one validator**, with **six buttons*
 - ⚠️ Common issues: basic troubleshooting.
 - 📤 Report: shareable report without secrets.
 - Automatic change/recovery alerts; optional local relay-to-forger TCP connection hint.
+
+### Connect your forger
+
+**You do not need a second bot or to install anything on the forger.** The assistant sees attestation freshness from the local relay; optional private IP enables an extra TCP connection check. See **[Forger guide (RU + EN)](docs/FORGER.md)** for both setups and safe troubleshooting.
 
 ### Quick install (Linux + Docker)
 Install Git, Docker Engine, Docker Compose. Create your own bot via [@BotFather](https://t.me/BotFather), open a chat with it and press Start. Obtain your numeric Telegram chat ID.

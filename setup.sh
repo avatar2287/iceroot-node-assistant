@@ -13,14 +13,55 @@ echo "IceRoot Node Assistant / Настройка личного бота"
 read -rs -p "BotFather token / Токен: " BOT_TOKEN
 echo
 [[ "$BOT_TOKEN" =~ ^[0-9]+:[A-Za-z0-9_-]{20,}$ ]] || { echo "Invalid token format"; exit 1; }
-read -r -p "Telegram numeric chat ID / Числовой ID: " CHAT_ID
+echo "Open your new Telegram bot and send /start. / Откройте нового бота и отправьте /start."
+echo "The script can find your numeric chat ID automatically. You will confirm it."
+echo "Скрипт найдёт числовой ID автоматически, но попросит его подтвердить."
+read -r -p "Press Enter after /start, or type M for manual ID / Enter после /start или M вручную: " ID_MODE
+CHAT_ID=""
+if [[ ! "$ID_MODE" =~ ^[mM]$ ]]; then
+  export BOT_TOKEN
+  FOUND_CHAT_ID="$(python3 - <<'PY'
+import json, os, urllib.request
+token = os.environ["BOT_TOKEN"]
+url = "https://api.telegram.org/bot" + token + "/getUpdates"
+try:
+    req = urllib.request.Request(url, data=b'{"limit":100,"timeout":0}',
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=15) as response:
+        result = json.load(response)
+    messages = [x.get("message") for x in result.get("result", [])]
+    chats = [m["chat"]["id"] for m in messages
+             if isinstance(m, dict) and str(m.get("text", "")).startswith("/start")
+             and m.get("chat", {}).get("type") == "private"]
+    print(chats[-1] if chats else "")
+except Exception:
+    print("")
+PY
+)"
+  if [ -n "$FOUND_CHAT_ID" ]; then
+    echo "Detected chat ID / Найден ID: $FOUND_CHAT_ID"
+    read -r -p "Is this YOUR chat ID? / Это ваш ID? [y/N]: " CONFIRM_ID
+    if [[ "$CONFIRM_ID" =~ ^[yY]$ ]]; then
+      CHAT_ID="$FOUND_CHAT_ID"
+    fi
+  else
+    echo "Cannot find /start yet. You can type the ID manually."
+  fi
+fi
+if [ -z "$CHAT_ID" ]; then
+  read -r -p "Telegram numeric chat ID / Числовой ID: " CHAT_ID
+fi
 [[ "$CHAT_ID" =~ ^-?[0-9]+$ ]] || { echo "Invalid chat ID"; exit 1; }
 read -r -p "Validator name or tice1/ice1 address / Имя валидатора: " VALIDATOR_NAME
 [[ "$VALIDATOR_NAME" =~ ^[A-Za-z0-9_-]{1,100}$ ]] || { echo "Invalid validator identifier"; exit 1; }
 read -r -p "Language / Язык (ru/en) [ru]: " LANGUAGE
 LANGUAGE="${LANGUAGE:-ru}"
 [[ "$LANGUAGE" = ru || "$LANGUAGE" = en ]] || { echo "Choose ru or en"; exit 1; }
-echo "1 = on relay server (localhost API); 2 = elsewhere (public API)"
+echo "Where are you installing the bot? / Где устанавливаете бота?"
+echo "1 = ON YOUR RELAY SERVER — monitors its local API / На сервере relay"
+echo "2 = ANOTHER SERVER — public on-chain status only / На другом сервере"
+echo "The forger needs NO bot, NO Telegram token, and NO exposed API port."
+echo "Forger не требует установки бота, Telegram-токена или открытия API."
 read -r -p "API mode / Режим [1]: " MODE
 MODE="${MODE:-1}"
 case "$MODE" in
@@ -30,7 +71,13 @@ case "$MODE" in
 esac
 FORGER_PEER_IP=""
 if [ "$MODE" = 1 ]; then
-  read -r -p "Optional private forger IP (blank = skip) / IP forger: " FORGER_PEER_IP
+  echo "Forger check: a fresh validator attestation is shown automatically."
+  echo "Проверка forger: свежая аттестация показывается автоматически."
+  echo "OPTIONAL: to also detect an established TCP socket on this relay,"
+  echo "enter the forger's PRIVATE source IP (for example a WireGuard address)."
+  echo "НЕОБЯЗАТЕЛЬНО: для проверки TCP введите ПРИВАТНЫЙ адрес forger."
+  echo "Do not enter a key, nodeId, seed phrase or public API URL."
+  read -r -p "Private forger source IP [Enter = skip] / Приватный IP forger: " FORGER_PEER_IP
   if [ -n "$FORGER_PEER_IP" ]; then
     python3 -c 'import ipaddress,sys; ipaddress.ip_address(sys.argv[1])' "$FORGER_PEER_IP"
   fi
