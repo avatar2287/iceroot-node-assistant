@@ -17,6 +17,8 @@
 
 Если аттестация отстаёт больше чем на два раунда — будет предупреждение и предложение повторить проверку и проверить соединение. Если сведения об аттестации неизвестны, бот так и напишет, а не покажет ложный зелёный статус.
 
+**Если relay и forger на одном VPS:** и соединение действительно идёт через loopback, для дополнительной проверки можно указать `FORGER_PEER_IP=127.0.0.1`. Сначала проверьте реальный адрес командой `ss -Htn state established`: при связи через другой интерфейс `127.0.0.1` не подойдёт.
+
 ### 2. Дополнительная TCP-проверка (необязательно)
 
 Если у вас relay и forger на разных VPS и вы знаете **приватный IP, с которого forger подключается к relay**, впишите его в установщике в поле `FORGER_PEER_IP`.
@@ -79,6 +81,8 @@ heartwood doctor --network testnet --check forger.link --check forger.link-histo
 4. Open your own Telegram bot and press **🟢 Status**.
 
 The bot displays the current validator attestation versus the network round. If sufficiently recent (within two rounds), it displays **“attestation is fresh ✅ (TCP not checked)”**. This is an **on-chain indication**, not direct evidence that your forger process is running.
+
+**Same-host relay + forger:** if their actual TCP connection uses loopback, set `FORGER_PEER_IP=127.0.0.1`. Verify the actual peer address with `ss -Htn state established` first; when the connection uses another interface, loopback is not the correct IP.
 
 ### Optional TCP check
 

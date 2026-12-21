@@ -21,6 +21,17 @@ A small, self-hosted Telegram bot for monitoring **your own IceRoot validator**.
 
 **Forger подключается автоматически по свежести аттестации.** Для этого владельцу достаточно указать своё имя валидатора и выбрать локальный relay в установщике. Приватный IP forger не обязателен; он нужен только для дополнительной проверки TCP-соединения. Подробности с примерами команд на обоих языках: **[Как подключить forger / Forger guide](docs/FORGER.md)**.
 
+### Установка Docker на Ubuntu 24.04
+
+Если Docker ещё не установлен, сначала установите его по [официальной инструкции Docker для Ubuntu](https://docs.docker.com/engine/install/ubuntu/), включая Compose plugin. После установки для запуска без `sudo` (потребуется повторный вход в SSH):
+
+```bash
+sudo usermod -aG docker $USER
+newgrp docker
+```
+
+**Важно:** членство в группе `docker` фактически даёт права администратора. Используйте только доверенный VPS и свою учётную запись. Не добавляйте посторонних пользователей в эту группу.
+
 ### Установка для каждого владельца
 
 На Linux VPS нужны **Git**, **Docker Engine** и **Docker Compose**. Создайте **своего** Telegram-бота в [@BotFather](https://t.me/BotFather), откройте его в Telegram и нажмите **Start**. Найдите свой числовой Telegram chat ID.
@@ -46,6 +57,10 @@ docker compose up -d --build
 Просмотр: `docker compose logs --tail=50`. Остановка без удаления данных: `docker compose down`.
 
 Ручная настройка: `cp .env.example .env`, заполните `BOT_TOKEN`, `CHAT_ID`, `VALIDATOR_NAME`, `LANGUAGE=ru` или `en`, затем `chmod 600 .env && docker compose up -d --build`.
+
+### Сохранение выбранного языка
+
+Команда `/language` сохраняет язык в `language.json` внутри Docker-тома. При перезапуске этот выбор имеет приоритет над `LANGUAGE` из `.env`. Чтобы изменить язык, лучше нажмите `/language` в Telegram. Не удаляйте весь том ради смены языка.
 
 ### Безопасность
 - Каждый оператор использует собственный токен и chat ID. Бот принимает команды только от указанного чата.
@@ -75,6 +90,17 @@ A **simple read-only Telegram assistant for one validator**, with **six buttons*
 ### Connect your forger
 
 **You do not need a second bot or to install anything on the forger.** The assistant sees attestation freshness from the local relay; optional private IP enables an extra TCP connection check. See **[Forger guide (RU + EN)](docs/FORGER.md)** for both setups and safe troubleshooting.
+
+### Install Docker on Ubuntu 24.04
+
+Follow the [official Docker Engine installation guide](https://docs.docker.com/engine/install/ubuntu/) including the Compose plugin. Optionally allow your own account to use Docker without sudo:
+
+```bash
+sudo usermod -aG docker $USER
+newgrp docker
+```
+
+**Security:** membership in the docker group effectively grants root-level privileges. Only add trusted accounts. `/language` stores the chosen language in the persistent state volume; that setting takes priority over `LANGUAGE` in `.env` after a restart.
 
 ### Quick install (Linux + Docker)
 Install Git, Docker Engine, Docker Compose. Create your own bot via [@BotFather](https://t.me/BotFather), open a chat with it and press Start. Obtain your numeric Telegram chat ID.

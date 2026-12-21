@@ -53,7 +53,7 @@ if [ -z "$CHAT_ID" ]; then
 fi
 [[ "$CHAT_ID" =~ ^-?[0-9]+$ ]] || { echo "Invalid chat ID"; exit 1; }
 read -r -p "Validator name or tice1/ice1 address / Имя валидатора: " VALIDATOR_NAME
-[[ "$VALIDATOR_NAME" =~ ^[A-Za-z0-9_-]{1,100}$ ]] || { echo "Invalid validator identifier"; exit 1; }
+[[ "$VALIDATOR_NAME" =~ ^[a-z]{1,20}$ || "$VALIDATOR_NAME" =~ ^(tice1|ice1)[a-z0-9]{20,100}$ ]] || { echo "Invalid validator identifier. Use lowercase name [a-z]{1,20} or full tice1/ice1 address."; exit 1; }
 read -r -p "Language / Язык (ru/en) [ru]: " LANGUAGE
 LANGUAGE="${LANGUAGE:-ru}"
 [[ "$LANGUAGE" = ru || "$LANGUAGE" = en ]] || { echo "Choose ru or en"; exit 1; }

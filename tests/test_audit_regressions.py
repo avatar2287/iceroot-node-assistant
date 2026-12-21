@@ -1,0 +1,109 @@
+"""Regression tests for Claude independent audit 9f4b925."""
+import os
+import unittest
+import urllib.error
+from unittest.mock import patch
+
+os.environ.setdefault("BOT_TOKEN", "123456789:abcdefghijklmnopqrstuvwxyz")
+os.environ.setdefault("CHAT_ID", "123456789")
+os.environ.setdefault("VALIDATOR_NAME", "example")
+import bot
+
+
+def sample(round_number, attestation, seated=True, rank=8, blocks=0, target=100):
+    net = {"sync_status": {"synced": True, "current_index": 100},
+           "current_block_identifier": {"index": 100}}
+    if target is not None:
+        net["sync_status"]["target_index"] = target
+    validator = {"name": "example", "status": "active",
+                 "ranking": {"rank": rank, "seated": seated}}
+    if attestation is not None:
+        validator["attestation"] = {"round": attestation}
+    roster = {"round": round_number, "validators": (
+        [{"name": "example", "forging_position": 7, "blocks_produced": blocks}]
+        if seated else [])}
+    with patch.object(bot, "api", side_effect=[net, {"validator": validator}, roster]):
+        return bot.collect()
+
+
+class AuditRegressions(unittest.TestCase):
+    def setUp(self):
+        bot.LANGUAGE = "en"
+
+    def test_c1_stopped_forger_missing_attestation_two_checks(self):
+        old = sample(50, 50)
+        first = sample(52, None)
+        self.assertNotIn("No action needed", bot.advice(first))
+        self.assertIn("No current attestation", bot.advice(first))
+        alerts1 = bot.notify_changes(old, first)
+        self.assertFalse(any("no current attestation in two" in x for x in alerts1))
+        second = sample(53, None)
+        alerts2 = bot.notify_changes(first, second)
+        self.assertTrue(any("no current attestation in two" in x for x in alerts2))
+        third = sample(60, None)
+        self.assertFalse(any("no current attestation in two" in x
+                             for x in bot.notify_changes(second, third)))
+        recovered = sample(61, 61)
+        self.assertTrue(any("fresh again" in x for x in bot.notify_changes(third, recovered)))
+
+    def test_h1_no_peer_target_is_unknown(self):
+        s = sample(50, 50, target=None)
+        self.assertIsNone(s["synced"])
+        self.assertIn("unknown", bot.status_text(s))
+
+    def test_h2_distinguishes_local_connection_and_validator(self):
+        with patch.object(bot, "PUBLIC_MODE", False):
+            self.assertEqual(bot.classify_error(
+                urllib.error.URLError(ConnectionRefusedError())), "relay_unreachable")
+            self.assertEqual(bot.classify_error(
+                ValueError("Validator not found in API response")), "validator_missing")
+            self.assertEqual(bot.classify_error(RuntimeError("nope")), "check_failed")
+
+    def test_m1_seated_not_promised_block(self):
+        s = sample(50, 50)
+        self.assertNotIn("assigned", bot.advice(s).lower())
+        self.assertNotIn("will sign", bot.status_text(s).lower())
+        unseated = sample(50, None, seated=False)
+        self.assertIn("no seat", bot.advice(unseated))
+
+    def test_m2_previous_round_zero_blocks_possible_miss(self):
+        old = sample(50, 50, blocks=0)
+        nxt = sample(51, 51, blocks=0)
+        found = bot.notify_changes(old, nxt)
+        self.assertTrue(any("Possible missed block" in m for m in found))
+        old["blocks_known"] = False
+        self.assertFalse(any("Possible missed block" in m
+                             for m in bot.notify_changes(old, sample(51, 51))))
+
+    def test_m3_public_mode_never_claims_private_relay(self):
+        s = sample(50, 50)
+        with patch.object(bot, "PUBLIC_MODE", True):
+            self.assertIn("Public network:", bot.status_text(s))
+            old = {**s, "synced": False, "stable_synced": False,
+                   "sync_candidate_count": 2}
+            first = {**s}
+            bot.notify_changes(old, first)
+            second = {**s}
+            alerts = bot.notify_changes(first, second)
+            self.assertTrue(any("Public API" in x for x in alerts))
+            self.assertFalse(any("Relay/API" in x for x in alerts))
+
+    def test_m5_rank_one_step_is_silent_and_three_is_alert(self):
+        old = sample(50, 50, rank=8)
+        self.assertFalse(any("Rank:" in x
+                             for x in bot.notify_changes(old, sample(50, 50, rank=9))))
+        self.assertTrue(any("Rank:" in x
+                            for x in bot.notify_changes(old, sample(50, 50, rank=11))))
+
+    def test_l1_single_sync_change_no_alert(self):
+        old = sample(50, 50)
+        first = {**old, "synced": False}
+        self.assertFalse(any("synchron" in x.lower() and "lost" in x.lower()
+                             for x in bot.notify_changes(old, first)))
+        second = {**first, "synced": False}
+        self.assertTrue(any("lost synchronization" in x
+                            for x in bot.notify_changes(first, second)))
+
+
+if __name__ == "__main__":
+    unittest.main()

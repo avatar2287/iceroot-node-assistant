@@ -18,6 +18,7 @@ CHAT_ID = str(os.environ["CHAT_ID"])
 NAME = os.environ.get("VALIDATOR_NAME", "").strip()
 API_BASE = os.environ.get("API_BASE", "http://127.0.0.1:17669").rstrip("/")
 NETWORK_NAME = os.environ.get("NETWORK", "testnet")
+PUBLIC_MODE = API_BASE.startswith("https://")
 FORGER_PEER_IP = os.environ.get("FORGER_PEER_IP", "").strip()
 FORGER_PORT = int(os.environ.get("FORGER_PORT", "17668"))
 CHECK_SECONDS = max(30, int(os.environ.get("CHECK_SECONDS", "60")))
@@ -35,6 +36,21 @@ BUTTONS = {
 }
 TEXTS = {
     "ru": {
+        "public_sync_problem": "⚠️ Публичный API показывает отставание сети. Это не диагноз вашей локальной ноды.",
+        "public_sync_lost": "⚠️ Публичный API сообщает о потере синхронизации. Состояние вашего relay неизвестно.",
+        "public_sync_recovered": "✅ Публичный API снова синхронизирован. Это не проверка вашего relay.",
+        "api_label_local": "Relay (локальный API)",
+        "api_label_public": "Публичная сеть",
+        "attestation_missing_advice": "🚨 Нет актуальной аттестации валидатора с местом в составе. Проверьте forger и связь relay↔forger; не запускайте второй forger.",
+        "attestation_missing_alert": "🚨 ПРОБЛЕМА: у валидатора отсутствует актуальная аттестация две проверки подряд. Проверьте forger и связь с relay.",
+        "unseated_advice": "ℹ️ Валидатор вне активного состава: место для производства блоков не выделено; проверьте ранг и голоса.",
+        "seat_entered": "🟢 Валидатор вошёл в активный состав.",
+        "seat_left": "🟠 Валидатор вышел из активного состава — сейчас нет места для блоков.",
+        "possible_missed_block": "⚠️ Возможный пропуск блока в раунде {round}: в последнем ответе было 0 произведённых блоков. Сверьте официальный индексер и логи.",
+        "rank_readout": "Ранг: {rank}",
+        "validator_missing": "🚨 Валидатор не найден: проверьте VALIDATOR_NAME в .env.",
+        "relay_unreachable": "🚨 Ваш локальный relay API не отвечает. Проверьте сервис и порт 17669, не перезапускайте forger наугад.",
+        "check_failed": "⚠️ Ошибка проверки состояния. Повторите проверку и посмотрите журнал бота.",
         "started": "✅ Мониторинг включён. Выберите кнопку внизу. /language — сменить язык.",
         "synced": "синхронизирован ✅", "unsynced": "нет синхронизации ❌",
         "unknown": "неизвестно", "link_up": "соединение видно ✅",
@@ -44,10 +60,10 @@ TEXTS = {
         "link_problem": "⚠️ Не видно соединения forger с relay.\nЧто делать: проверьте сеть и службы на обоих серверах. Не запускайте второй forger.",
         "lag_unknown": "⚠️ Свежесть аттестации неизвестна. Проверьте данные валидатора и связь с relay.",
         "lag_problem": "🔴 Аттестация отстаёт на {lag} раунд(а).\nЧто делать: повторите проверку через 2 минуты, затем проверьте связь relay↔forger.",
-        "assigned": "🧱 Валидатор назначен в текущий раунд. Вмешиваться не нужно.",
+        "assigned": "🧱 Валидатор в активном составе, но это не гарантирует блок в каждом раунде.",
         "ok": "✅ Явных проблем по доступным данным нет. Ничего делать не нужно.",
-        "status": "🟢 СОСТОЯНИЕ {name}\n\nRelay/API: {sync}\nВысота: {height} / {target}\nForger: {forger}\nВалидатор: {status}\nРанг: {rank}\nВес голосов: {weight} tROOT\nГолосующих: {voters}\nРаунд: {round}\nАттестация: {attestation} (версия {version})\nНазначен в раунд: {assignment}\n\n{advice}",
-        "position": "да, позиция {position}", "not_assigned": "нет — нормально",
+        "status": "🟢 СОСТОЯНИЕ {name}\n\n{api_label}: {sync}\nВысота: {height} / {target}\nForger: {forger}\nВалидатор: {status}\nРанг: {rank}\nВес голосов: {weight} tROOT\nГолосующих: {voters}\nРаунд: {round}\nАттестация: {attestation} (версия {version})\nВ составе раунда: {assignment}\n\n{advice}",
+        "position": "да, место {position} (не гарантия блока)", "not_assigned": "нет — нормально",
         "blocks_assigned": "🧱 Раунд {round}: {name} назначен, позиция {position}, блоков в ответе: {blocks}.\n\nНе меняйте signing record и настройки подписи.",
         "blocks_not_assigned": "⏳ Раунд {round}: {name} не назначен. Это нормально.",
         "guide": "⚠️ ЧАСТЫЕ ПРОБЛЕМЫ\n\n🔴 Relay не синхронизирован → подождите 5 минут, проверьте снова; затем логи relay.\n\n🔴 Forger не подключён → проверьте соединение и службы, не запускайте второй forger.\n\n🔴 Аттестация устарела → через 2 минуты повторите проверку, затем сверьте раунды и логи.\n\n🧱 Пропуск блока → проверьте назначение, соединение и логи.\n\n⬆️ Обновление Heartwood → только официальный релиз и проверка высоты активации.\n\n🔐 Никогда не удаляйте signing record и не отправляйте ключи, seed или пароли.",
@@ -69,6 +85,21 @@ TEXTS = {
         "language_saved": "✅ Язык переключён: русский.",
     },
     "en": {
+        "public_sync_problem": "⚠️ Public API reports unsynchronized network data. This does not diagnose your private relay.",
+        "public_sync_lost": "⚠️ Public API reports lost synchronization. Your own relay status is unknown.",
+        "public_sync_recovered": "✅ Public API is synchronized again. This does not verify your relay.",
+        "api_label_local": "Relay (local API)",
+        "api_label_public": "Public network",
+        "attestation_missing_advice": "🚨 No current attestation for a seated validator. Check forger and relay↔forger connectivity; do not start a second forger.",
+        "attestation_missing_alert": "🚨 PROBLEM: seated validator has no current attestation in two consecutive checks. Inspect forger and relay link.",
+        "unseated_advice": "ℹ️ Validator is outside the active set: no seat for block production. Check ranking and votes.",
+        "seat_entered": "🟢 Validator entered the active set.",
+        "seat_left": "🟠 Validator left the active set — no block-production seat.",
+        "possible_missed_block": "⚠️ Possible missed block in round {round}: last reported block count was zero. Verify via official indexer and logs.",
+        "rank_readout": "Rank: {rank}",
+        "validator_missing": "🚨 Validator not found. Check VALIDATOR_NAME in .env.",
+        "relay_unreachable": "🚨 Your local relay API is not responding. Check service and port 17669; do not blindly restart the forger.",
+        "check_failed": "⚠️ Status check failed. Retry and inspect the bot logs.",
         "started": "✅ Monitoring enabled. Use the buttons below. /language — switch language.",
         "synced": "synchronized ✅", "unsynced": "not synchronized ❌",
         "unknown": "unknown", "link_up": "connection detected ✅",
@@ -78,10 +109,10 @@ TEXTS = {
         "link_problem": "⚠️ No relay–forger connection detected.\nAction: check networking and services on both hosts. Do not start a second forger.",
         "lag_unknown": "⚠️ Attestation freshness is unknown. Check validator data and relay connectivity.",
         "lag_problem": "🔴 Attestation is {lag} rounds behind.\nAction: retry in 2 minutes, then check relay↔forger connectivity.",
-        "assigned": "🧱 Validator is assigned to the current round. No action is needed.",
+        "assigned": "🧱 Validator is in the active set. This does not guarantee block production.",
         "ok": "✅ No obvious issues in available data. No action needed.",
-        "status": "🟢 STATUS {name}\n\nRelay/API: {sync}\nHeight: {height} / {target}\nForger: {forger}\nValidator: {status}\nRank: {rank}\nVote weight: {weight} tROOT\nVoters: {voters}\nRound: {round}\nAttestation: {attestation} (version {version})\nAssigned this round: {assignment}\n\n{advice}",
-        "position": "yes, position {position}", "not_assigned": "no — normal",
+        "status": "🟢 STATUS {name}\n\n{api_label}: {sync}\nHeight: {height} / {target}\nForger: {forger}\nValidator: {status}\nRank: {rank}\nVote weight: {weight} tROOT\nVoters: {voters}\nRound: {round}\nAttestation: {attestation} (version {version})\nIn round roster: {assignment}\n\n{advice}",
+        "position": "yes, seat {position} (not guaranteed block)", "not_assigned": "no — normal",
         "blocks_assigned": "🧱 Round {round}: {name} is assigned, position {position}, blocks in response: {blocks}.\n\nDo not change the signing record or signing configuration.",
         "blocks_not_assigned": "⏳ Round {round}: {name} is not assigned. This is normal.",
         "guide": "⚠️ COMMON ISSUES\n\n🔴 Relay out of sync → wait 5 minutes, check again, then inspect relay logs.\n\n🔴 Forger disconnected → check services and connectivity; do not start another forger.\n\n🔴 Old attestation → retry in 2 minutes, compare rounds and logs.\n\n🧱 Missed block → verify round assignment, connectivity and logs.\n\n⬆️ Heartwood update → use official release and verify activation height.\n\n🔐 Never delete the signing record or share keys, seed phrases or passwords.",
@@ -212,9 +243,11 @@ def collect():
         lag = int(round_now) - int(attest["round"])
     except (ValueError, TypeError, KeyError):
         lag = None
+    target_present = sync.get("target_index") is not None
+    sync_state = sync.get("synced") if target_present else None
     return {
         "name": str(validator.get("name") or NAME),
-        "synced": sync.get("synced"),
+        "synced": sync_state,
         "height": current.get("index", sync.get("current_index", "—")),
         "target": sync.get("target_index", "—"),
         "forger": forger_link(),
@@ -228,6 +261,7 @@ def collect():
         "round": round_now or "—",
         "lag": lag,
         "in_round": chosen is not None,
+        "blocks_known": chosen is not None and chosen.get("blocks_produced") is not None,
         "position": (chosen or {}).get("forging_position", "—"),
         "blocks": (chosen or {}).get("blocks_produced", 0),
     }
@@ -241,15 +275,17 @@ def show_link(value, lag=None):
 
 def advice(s):
     if s["synced"] is False:
-        return tr("sync_problem")
-    if s["forger"] is False:
+        return tr("public_sync_problem" if PUBLIC_MODE else "sync_problem")
+    if s["forger"] is False and not PUBLIC_MODE:
         return tr("link_problem")
     if s["lag"] is not None and s["lag"] > 2:
         return tr("lag_problem", lag=s["lag"])
-    if s["in_round"]:
-        return tr("assigned")
+    if s["lag"] is None and s.get("seated"):
+        return tr("attestation_missing_advice")
     if s["lag"] is None:
         return tr("lag_unknown")
+    if not s.get("seated"):
+        return tr("unseated_advice")
     return tr("ok")
 
 
@@ -258,6 +294,7 @@ def status_text(s):
               sync=tr("synced" if s["synced"] is True else
                       "unsynced" if s["synced"] is False else "unknown"),
               height=s["height"], target=s["target"],
+              api_label=tr("api_label_public" if PUBLIC_MODE else "api_label_local"),
               forger=show_link(s["forger"], s["lag"]), status=s["status"], rank=s["rank"],
               weight=s["weight"], voters=s["voters"], round=s["round"],
               attestation=s["attestation"], version=s["version"],
@@ -266,7 +303,7 @@ def status_text(s):
 
 
 def blocks_text(s):
-    return tr("blocks_assigned" if s["in_round"] else "blocks_not_assigned", **s)
+    return tr("blocks_assigned" if s["in_round"] else "blocks_not_assigned", **s) + "\n" + tr("rank_readout", rank=s["rank"])
 
 
 def problem_text():
@@ -297,28 +334,71 @@ def save_json(path, value):
 
 
 def notify_changes(old, now):
+    """Compare states; store debouncing counters on *now* before it is persisted."""
     changes = []
-    if old.get("synced") != now["synced"]:
-        if now["synced"] is True:
-            changes.append(tr("sync_recovered"))
-        elif now["synced"] is False:
-            changes.append(tr("sync_lost"))
-    old_lag, lag = old.get("lag"), now.get("lag")
-    if lag is not None and lag > 2 and (old_lag is None or old_lag <= 2):
-        changes.append(tr("lag_lost"))
-    elif lag is not None and lag <= 2 and old_lag is not None and old_lag > 2:
+    # Heartwood suppresses old attestations entirely. Never infer health from
+    # presence in /round/validators (that endpoint lists all seated validators).
+    missing = bool(now.get("seated") and now.get("lag") is None)
+    old_missing = bool(old.get("seated") and old.get("lag") is None)
+    count = (int(old.get("missing_attestation_checks", 1 if old_missing else 0))
+             + 1) if missing else 0
+    now["missing_attestation_checks"] = min(count, 100000)
+    old_count = int(old.get("missing_attestation_checks", 1 if old_missing else 0))
+    if missing and count >= 2 and old_count < 2:
+        changes.append(tr("attestation_missing_alert"))
+    if not missing and old_count >= 2 and now.get("lag") is not None and now["lag"] <= 1:
         changes.append(tr("lag_recovered"))
-    if old.get("forger") != now["forger"] and now["forger"] is not None:
+    if not missing and now.get("lag") is not None and now["lag"] > 2:
+        if old.get("lag") is None or old["lag"] <= 2:
+            changes.append(tr("lag_lost"))
+    if (not missing and old.get("lag") is not None
+            and old["lag"] > 2 and now.get("lag") is not None
+            and now["lag"] <= 2):
+        changes.append(tr("lag_recovered"))
+    # Avoid alarming on a single sync fluctuation (two consecutive samples).
+    if old.get("synced") != now["synced"]:
+        now["sync_candidate"] = now["synced"]
+        now["sync_candidate_count"] = 1
+    else:
+        now["sync_candidate"] = now["synced"]
+        now["sync_candidate_count"] = min(int(old.get("sync_candidate_count", 1)) + 1, 10000)
+    # Compare with last notified stable sync state, not a one-cycle observation.
+    stable = old.get("stable_synced", old.get("synced"))
+    if now["synced"] is not None and now["sync_candidate_count"] >= 2:
+        if stable is not None and stable != now["synced"]:
+            changes.append(tr(("public_sync_recovered" if now["synced"] else "public_sync_lost") if PUBLIC_MODE else ("sync_recovered" if now["synced"] else "sync_lost")))
+        stable = now["synced"]
+    now["stable_synced"] = stable
+    if not PUBLIC_MODE and old.get("forger") != now["forger"] and now["forger"] is not None:
         changes.append(tr("link_recovered" if now["forger"] else "link_lost"))
-    for key, label in (("rank", "rank_label"), ("seated", "seated_label"),
-                       ("status", "status_label")):
-        if old.get(key) != now.get(key):
-            changes.append(tr("rank_changed", label=tr(label),
-                              old=old.get(key, "—"), new=now.get(key, "—")))
-    if not old.get("in_round") and now["in_round"]:
-        changes.append(tr("round_joined", name=now["name"],
-                          round=now["round"], position=now["position"]))
+    if old.get("seated") != now.get("seated"):
+        changes.append(tr("seat_entered" if now["seated"] else "seat_left"))
+    elif (isinstance(old.get("rank"), int) and isinstance(now.get("rank"), int)
+          and abs(now["rank"] - old["rank"]) >= 3):
+        changes.append(tr("rank_changed", label=tr("rank_label"),
+                          old=old["rank"], new=now["rank"]))
+    if old.get("status") != now.get("status"):
+        changes.append(tr("rank_changed", label=tr("status_label"),
+                          old=old.get("status", "—"), new=now.get("status", "—")))
+    # A reported zero blocks at the end of a seated round is a *possible* miss.
+    # Never treat an absent blocks_produced field as zero.
+    try:
+        round_changed = int(now["round"]) > int(old["round"])
+        if (round_changed and old.get("in_round") and old.get("blocks_known")
+                and int(old.get("blocks", 0)) == 0):
+            changes.append(tr("possible_missed_block", round=old["round"]))
+    except (TypeError, ValueError, KeyError):
+        pass
     return changes
+
+
+def classify_error(exc):
+    if isinstance(exc, ValueError) and "Validator not found" in str(exc):
+        return "validator_missing"
+    if (not PUBLIC_MODE and isinstance(exc, (ConnectionRefusedError, urllib.error.URLError,
+                                              ConnectionError, TimeoutError))):
+        return "relay_unreachable"
+    return "check_failed"
 
 
 def monitor():
@@ -343,10 +423,11 @@ def monitor():
         except Exception as exc:
             LOG.warning("monitor cycle error: %s", type(exc).__name__)
             with LOCK:
-                if not error_path.exists():
+                previous_error = safe_json(error_path).get("kind")
+                if previous_error != classify_error(exc):
                     try:
-                        send(tr("api_down"))
-                        save_json(error_path, {"error": type(exc).__name__})
+                        send(tr(classify_error(exc)))
+                        save_json(error_path, {"kind": classify_error(exc)})
                     except Exception:
                         pass
         time.sleep(CHECK_SECONDS)
