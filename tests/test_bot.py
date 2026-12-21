@@ -13,6 +13,9 @@ with patch.dict(os.environ, ENV):
 class BotTests(unittest.TestCase):
     def setUp(self):
         bot.LANGUAGE = "ru"
+        indexer = patch.object(bot, "indexer_missed_slots", return_value=None)
+        indexer.start()
+        self.addCleanup(indexer.stop)
 
     def state(self):
         return {"name": "example", "synced": True, "height": 1, "target": 1,

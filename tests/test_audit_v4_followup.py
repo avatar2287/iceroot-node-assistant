@@ -28,6 +28,9 @@ def state(synced=True, seated=True, round_number=100):
 class AuditV4Followup(unittest.TestCase):
     def setUp(self):
         bot.LANGUAGE = "en"
+        indexer = patch.object(bot, "indexer_missed_slots", return_value=None)
+        indexer.start()
+        self.addCleanup(indexer.stop)
 
     def test_404_validator_not_found(self):
         error = urllib.error.HTTPError(
