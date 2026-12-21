@@ -29,6 +29,9 @@ def sample(round_number, attestation, seated=True, rank=8, blocks=0, target=100)
 class AuditRegressions(unittest.TestCase):
     def setUp(self):
         bot.LANGUAGE = "en"
+        indexer = patch.object(bot, "indexer_missed_slots", return_value=None)
+        indexer.start()
+        self.addCleanup(indexer.stop)
 
     def test_c1_stopped_forger_missing_attestation_two_checks(self):
         old = sample(50, 50)
