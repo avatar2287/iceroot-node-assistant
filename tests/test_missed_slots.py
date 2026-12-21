@@ -24,6 +24,9 @@ def update(old, slots, height=110):
 class MissedSlotTests(unittest.TestCase):
     def setUp(self):
         bot.LANGUAGE = "en"
+        self.name_patch = patch.object(bot, "NAME", "sample")
+        self.name_patch.start()
+        self.addCleanup(self.name_patch.stop)
 
     def test_first_poll_is_baseline_and_never_replays_history(self):
         now, alerts = update({}, [slot(7), slot(9)])
