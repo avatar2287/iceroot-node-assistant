@@ -252,7 +252,7 @@ def collect():
         "synced": sync_state,
         "height": current.get("index", sync.get("current_index", "—")),
         "target": sync.get("target_index", "—"),
-        "forger": forger_link(),
+        "forger": None if PUBLIC_MODE else forger_link(),
         "status": validator.get("status", "неизвестно"),
         "rank": ranking.get("rank", "—"),
         "seated": bool(ranking.get("seated", ranking.get("within_cutoff", False))),
@@ -371,17 +371,40 @@ def notify_changes(old, now):
             changes.append(tr(("public_sync_recovered" if now["synced"] else "public_sync_lost") if PUBLIC_MODE else ("sync_recovered" if now["synced"] else "sync_lost")))
         stable = now["synced"]
     now["stable_synced"] = stable
-    if not PUBLIC_MODE and old.get("forger") != now["forger"] and now["forger"] is not None:
-        changes.append(tr("link_recovered" if now["forger"] else "link_lost"))
+    # Require two identical abnormal link readings before notifying, to avoid
+    # transient socket/ss sampling errors.
+    link_base = old.get("notified_forger", old.get("forger"))
+    now["notified_forger"] = link_base
+    if not PUBLIC_MODE and now.get("forger") is not None and now["forger"] != link_base:
+        link_count = (int(old.get("link_candidate_count", 0)) + 1
+                      if old.get("link_candidate") == now["forger"] else 1)
+        now["link_candidate"] = now["forger"]
+        now["link_candidate_count"] = link_count
+        if link_count >= 2:
+            changes.append(tr("link_recovered" if now["forger"] else "link_lost"))
+            now["notified_forger"] = now["forger"]
+            now["link_candidate_count"] = 0
+    else:
+        now["link_candidate_count"] = 0
+        now["link_candidate"] = None
     baseline_rank = old.get("notified_rank", old.get("rank"))
     now["notified_rank"] = baseline_rank
     if old.get("seated") != now.get("seated"):
         changes.append(tr("seat_entered" if now["seated"] else "seat_left"))
     elif (isinstance(baseline_rank, int) and isinstance(now.get("rank"), int)
           and abs(now["rank"] - baseline_rank) >= 3):
-        changes.append(tr("rank_changed", label=tr("rank_label"),
-                          old=baseline_rank, new=now["rank"]))
-        now["notified_rank"] = now["rank"]
+        rank_count = (int(old.get("rank_candidate_count", 0)) + 1
+                      if old.get("rank_candidate") == now["rank"] else 1)
+        now["rank_candidate"] = now["rank"]
+        now["rank_candidate_count"] = rank_count
+        if rank_count >= 2:
+            changes.append(tr("rank_changed", label=tr("rank_label"),
+                              old=baseline_rank, new=now["rank"]))
+            now["notified_rank"] = now["rank"]
+            now["rank_candidate_count"] = 0
+    else:
+        now["rank_candidate"] = None
+        now["rank_candidate_count"] = 0
     if old.get("status") != now.get("status"):
         changes.append(tr("rank_changed", label=tr("status_label"),
                           old=old.get("status", "—"), new=now.get("status", "—")))

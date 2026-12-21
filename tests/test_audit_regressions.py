@@ -118,14 +118,26 @@ class AuditRegressions(unittest.TestCase):
         two = sample(50, 50, rank=10)
         self.assertFalse(any("Rank:" in x for x in bot.notify_changes(one, two)))
         three = sample(50, 50, rank=11)
-        self.assertTrue(any("Rank:" in x for x in bot.notify_changes(two, three)))
+        self.assertFalse(any("Rank:" in x for x in bot.notify_changes(two, three)))
+        four = sample(50, 50, rank=11)
+        self.assertTrue(any("Rank:" in x for x in bot.notify_changes(three, four)))
 
-    def test_m5_rank_one_step_is_silent_and_three_is_alert(self):
+    def test_m5_rank_change_requires_second_sample(self):
         old = sample(50, 50, rank=8)
-        self.assertFalse(any("Rank:" in x
-                             for x in bot.notify_changes(old, sample(50, 50, rank=9))))
-        self.assertTrue(any("Rank:" in x
-                            for x in bot.notify_changes(old, sample(50, 50, rank=11))))
+        one = sample(50, 50, rank=11)
+        self.assertFalse(any("Rank:" in x for x in bot.notify_changes(old, one)))
+        two = sample(50, 50, rank=11)
+        self.assertTrue(any("Rank:" in x for x in bot.notify_changes(one, two)))
+
+    def test_l1_forger_link_requires_second_sample(self):
+        old = sample(50, 50)
+        old["forger"] = True
+        one = {**old, "forger": False}
+        self.assertFalse(any("Forger connection" in x
+                             for x in bot.notify_changes(old, one)))
+        two = {**one, "forger": False}
+        self.assertTrue(any("Forger connection" in x
+                            for x in bot.notify_changes(one, two)))
 
     def test_l1_single_sync_change_no_alert(self):
         old = sample(50, 50)
