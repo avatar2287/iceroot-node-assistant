@@ -1,13 +1,7 @@
-FROM python:3.12-slim AS runtime
-
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
-RUN useradd --create-home --uid 10001 bot
+FROM python:3.12-slim
+RUN useradd -r -u 10001 -m assistant && mkdir /data && chown assistant:assistant /data
 WORKDIR /app
-COPY pyproject.toml README.md LICENSE ./
-COPY src ./src
-RUN pip install --no-cache-dir .
-RUN mkdir -p /data && chown bot:bot /data
-USER bot
-VOLUME ["/data"]
-CMD ["python", "-m", "iceroot_assistant"]
-
+COPY bot.py /app/bot.py
+USER assistant
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 STATE_DIR=/data
+CMD ["python", "/app/bot.py"]
