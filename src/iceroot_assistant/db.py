@@ -44,6 +44,11 @@ class Database:
                 );
                 """
             )
+            result = await (await db.execute("PRAGMA quick_check")).fetchone()
+            if not result or result[0] != "ok":
+                raise RuntimeError(
+                    "SQLite integrity check failed; preserve the database for recovery"
+                )
             await db.commit()
 
     async def ensure_user(self, telegram_id: int) -> None:
@@ -85,10 +90,18 @@ class Database:
                     )
                 ).fetchone()
             )[0]
+            existing = await (
+                await db.execute(
+                    "SELECT 1 FROM watches WHERE telegram_id=? AND validator_key=?",
+                    (telegram_id, name.lower()),
+                )
+            ).fetchone()
+            if existing:
+                return True
             if count >= max_watches:
                 return False
             await db.execute(
-                "INSERT OR REPLACE INTO watches(telegram_id,validator_key,validator_name,validator_address) VALUES(?,?,?,?)",
+                "INSERT INTO watches(telegram_id,validator_key,validator_name,validator_address) VALUES(?,?,?,?)",
                 (telegram_id, name.lower(), name, address),
             )
             await db.commit()
@@ -126,12 +139,25 @@ class Database:
 
     async def mark_event(self, telegram_id: int, event_key: str) -> bool:
         async with aiosqlite.connect(self.path) as db:
+            await db.execute(
+                "DELETE FROM seen_events WHERE seen_at < datetime('now', '-30 days')"
+            )
             cursor = await db.execute(
                 "INSERT OR IGNORE INTO seen_events(telegram_id,event_key) VALUES(?,?)",
                 (telegram_id, event_key),
             )
             await db.commit()
             return cursor.rowcount > 0
+
+    async def event_seen(self, telegram_id: int, event_key: str) -> bool:
+        async with aiosqlite.connect(self.path) as db:
+            row = await (
+                await db.execute(
+                    "SELECT 1 FROM seen_events WHERE telegram_id=? AND event_key=?",
+                    (telegram_id, event_key),
+                )
+            ).fetchone()
+        return row is not None
 
     async def delete_user(self, telegram_id: int) -> None:
         async with aiosqlite.connect(self.path) as db:
@@ -140,6 +166,10 @@ class Database:
                 "DELETE FROM seen_events WHERE telegram_id=?", (telegram_id,)
             )
             await db.execute("DELETE FROM users WHERE telegram_id=?", (telegram_id,))
+            await db.execute(
+                "DELETE FROM app_state WHERE key=?",
+                (f"network-finality:{telegram_id}",),
+            )
             await db.commit()
 
     async def app_state(self, key: str) -> dict[str, Any] | None:

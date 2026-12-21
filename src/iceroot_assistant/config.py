@@ -31,7 +31,7 @@ class ProbeSettings(BaseSettings):
     heartwood_role: str = Field(
         default="all", pattern="^(all|relay|forger|indexer|core)$"
     )
-    probe_interval_seconds: int = Field(default=60, ge=30, le=3600)
+    probe_interval_seconds: int = Field(default=300, ge=30, le=3600)
     probe_state_path: Path = Field(
         default_factory=lambda: (
             Path.home() / ".local/state/iceroot-node-assistant/probe-state.json"

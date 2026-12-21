@@ -49,7 +49,9 @@ def parse_doctor_report(payload: dict[str, Any]) -> dict[str, Finding]:
     report = (
         payload.get("report") if isinstance(payload.get("report"), dict) else payload
     )
-    checks = report.get("checks") or report.get("results") or []
+    checks = (
+        report.get("findings") or report.get("checks") or report.get("results") or []
+    )
     findings: dict[str, Finding] = {}
     if not isinstance(checks, list):
         return findings
@@ -63,7 +65,11 @@ def parse_doctor_report(payload: dict[str, Any]) -> dict[str, Finding]:
         if status not in {"WARN", "FAIL"}:
             continue
         message = (
-            item.get("summary") or item.get("message") or item.get("detail") or check_id
+            item.get("advice")
+            or item.get("summary")
+            or item.get("message")
+            or item.get("detail")
+            or check_id
         )
         findings[f"doctor.{check_id}"] = Finding(status, _safe_text(message))
     return findings
@@ -138,7 +144,27 @@ async def collect(settings: ProbeSettings) -> dict[str, Finding]:
         status_args.append(settings.heartwood_role)
     status_args.extend(["--network", settings.iceroot_network, "--json"])
     status_code, status_out, status_err = await _command(*status_args, timeout=30)
-    if status_code != 0:
+    try:
+        status_data = json.loads(status_out)
+        if not isinstance(status_data, dict):
+            raise TypeError("invalid status")
+        role_status = status_data.get("status")
+        if role_status is None and isinstance(
+            status_data.get(settings.heartwood_role), dict
+        ):
+            role_status = status_data[settings.heartwood_role].get("status")
+        if role_status is None:
+            raise ValueError("role status missing")
+        if not (
+            str(role_status).lower() == "running"
+            or str(role_status).lower().startswith("online")
+        ):
+            findings["heartwood.status"] = Finding(
+                "FAIL", f"{settings.heartwood_role} is {str(role_status).lower()}"
+            )
+        elif status_code != 0:
+            raise ValueError("status failed")
+    except (json.JSONDecodeError, ValueError, TypeError):
         detail = _safe_text(status_err or status_out or f"exit {status_code}")
         findings["heartwood.status"] = Finding("FAIL", f"role status failed: {detail}")
 
@@ -197,11 +223,7 @@ def messages(
     output: list[str] = []
     for key, finding in new.items():
         old_finding = previous.get(key) if isinstance(previous.get(key), dict) else None
-        if (
-            not old_finding
-            or old_finding.get("severity") != finding.severity
-            or old_finding.get("message") != finding.message
-        ):
+        if not old_finding or old_finding.get("severity") != finding.severity:
             icon = "🚨" if finding.severity == "FAIL" else "⚠️"
             advice = (
                 "Проверка только для чтения: проверьте статус и журналы; автоматический перезапуск не выполнялся."

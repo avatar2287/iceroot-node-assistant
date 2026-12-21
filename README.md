@@ -125,7 +125,7 @@ The probe executes only official read-only commands: `heartwood status ... --jso
 `heartwood doctor ... --json --hide-identity`. It adds disk and available-memory checks,
 sends alerts only when a finding changes, sends recovery notices, and emits a periodic
 heartbeat. A relay and a separate forger can use different `PROBE_LABEL` values and send to
-the same private operator chat.
+the same private operator chat through a separate private probe bot.
 
 Do not grant the probe root access. It must run as the existing Heartwood user. Docker is
 recommended for the public bot, but the local probe should run as a systemd **user** service

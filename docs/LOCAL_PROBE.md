@@ -14,8 +14,9 @@ node user and adds host-level checks without changing the node.
 - a periodic heartbeat so silent probe failure is noticeable.
 
 It never runs `start`, `stop`, `restart`, `update`, `clear`, `rollback` or a transaction
-command. It does not read key files, signing records or passphrase files. Heartwood doctor
-JSON redacts addresses, and the probe additionally redacts IceRoot addresses from messages.
+command. The probe does not open key or signing-record files itself. Heartwood doctor may
+inspect signing-record metadata as part of its read-only checks. Its JSON redacts network
+addresses, and the probe additionally redacts IceRoot addresses from messages.
 
 ## Install on each node host
 
@@ -44,8 +45,9 @@ journalctl --user -u iceroot-node-probe -n 50 --no-pager
 
 Set `BOT_TOKEN`, `OPERATOR_CHAT_ID`, `PROBE_LABEL`, `PROBE_LANGUAGE`, `HEARTWOOD_BIN` and
 `HEARTWOOD_ROLE`. Use `relay` on the relay server and `forger` on a separate forger server.
-Both probes may use the same Telegram bot token because they send messages only; only the
-main assistant process uses Telegram long polling.
+Use a separate private BotFather bot for probe alerts, distinct from the public bot.
+Both probes may share that private probe token because they send messages only. Start the
+private bot with `/start` before expecting alerts.
 
 To find your numeric `OPERATOR_CHAT_ID`, open your assistant in Telegram and send `/id`.
 

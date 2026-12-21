@@ -8,6 +8,11 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from aiogram import Bot
+from aiogram.exceptions import (
+    TelegramAPIError,
+    TelegramForbiddenError,
+    TelegramRetryAfter,
+)
 
 from .api import IceRootAPI, IceRootAPIError
 from .db import Database
@@ -123,38 +128,77 @@ class Monitor:
 
         cache: dict[str, dict[str, Any]] = {}
         for watch in watches:
-            key = str(watch["validator_key"])
-            if key not in cache:
-                try:
+            try:
+                key = str(watch["validator_key"])
+                if key not in cache:
                     cache[key] = validator_state(
                         await self.api.validator(key), network_round
                     )
-                except IceRootAPIError:
-                    continue
-            state = cache[key]
-            language = await self.db.language(int(watch["telegram_id"]))
-            old = json.loads(watch["last_state"]) if watch.get("last_state") else None
-            if old:
-                for message in changes(language, old, state):
-                    await self.bot.send_message(int(watch["telegram_id"]), message)
-            for item in missed:
-                validator = item.get("validator") or {}
-                if validator.get("name", "").lower() != state["name"].lower():
-                    continue
-                slot = item.get("slot")
-                event_key = f"missed:{state['name'].lower()}:{slot}"
-                is_new = await self.db.mark_event(int(watch["telegram_id"]), event_key)
-                if old and is_new:
-                    await self.bot.send_message(
-                        int(watch["telegram_id"]),
-                        tr(language, "alert_missed", name=state["name"], slot=slot),
+                state = cache[key]
+                user = int(watch["telegram_id"])
+                language = await self.db.language(user)
+                try:
+                    old = (
+                        json.loads(watch["last_state"])
+                        if watch.get("last_state")
+                        else None
                     )
-            await self.db.update_state(int(watch["telegram_id"]), key, state)
+                    if old is not None and not isinstance(old, dict):
+                        old = None
+                except json.JSONDecodeError:
+                    old = None
+                delivered = True
+                if old:
+                    for message in changes(language, old, state):
+                        delivered = await self._send(user, message) and delivered
+                for item in missed:
+                    validator = item.get("validator") or {}
+                    if validator.get("name", "").lower() != state["name"].lower():
+                        continue
+                    slot = item.get("slot")
+                    event_key = f"missed:{state['name'].lower()}:{slot}"
+                    if old and not await self.db.event_seen(user, event_key):
+                        if await self._send(
+                            user,
+                            tr(language, "alert_missed", name=state["name"], slot=slot),
+                        ):
+                            await self.db.mark_event(user, event_key)
+                        else:
+                            delivered = False
+                if delivered:
+                    await self.db.update_state(user, key, state)
+            except (IceRootAPIError, ValueError, TypeError, KeyError):
+                log.exception("watch check failed; continuing")
+
+    async def _send(self, user: int, message: str) -> bool:
+        try:
+            await self.bot.send_message(user, message)
+            return True
+        except TelegramForbiddenError:
+            await self.db.delete_user(user)
+            log.info("removed unreachable subscriber")
+            return False
+        except TelegramRetryAfter as exc:
+            await asyncio.sleep(min(exc.retry_after, 10))
+            try:
+                await self.bot.send_message(user, message)
+                return True
+            except TelegramForbiddenError:
+                await self.db.delete_user(user)
+                return False
+            except TelegramAPIError:
+                log.warning("Telegram delivery deferred for subscriber")
+                return False
+        except TelegramAPIError:
+            log.warning("Telegram delivery failed for subscriber")
+            return False
 
     async def _check_finality(self, watches: list[dict[str, Any]]) -> None:
         try:
             stall = await self.api.finality_stall()
         except IceRootAPIError:
+            return
+        if not stall.get("enforced") or stall.get("level") is None:
             return
         current = {
             "level": str(stall.get("level") or "unknown"),
@@ -180,7 +224,8 @@ class Monitor:
                         rounds=current["rounds"],
                         height=current["height"],
                     )
-                await self.bot.send_message(telegram_id, message)
+                if not await self._send(telegram_id, message):
+                    continue
             await self.db.set_app_state(key, current)
 
     async def _check_release(self, watches: list[dict[str, Any]]) -> None:
@@ -195,12 +240,15 @@ class Monitor:
             return
         tag = str(release.get("tag_name") or "")
         url = str(release.get("html_url") or "")
-        previous = self._latest_release_tag
+        previous_state = await self.db.app_state("latest-release")
+        previous = previous_state.get("tag") if previous_state else None
         self._latest_release_tag = tag or previous
+        if tag:
+            await self.db.set_app_state("latest-release", {"tag": tag})
         if not tag or not previous or tag == previous:
             return
         for telegram_id in {int(item["telegram_id"]) for item in watches}:
             language = await self.db.language(telegram_id)
-            await self.bot.send_message(
+            await self._send(
                 telegram_id, tr(language, "alert_release", tag=tag, url=url)
             )

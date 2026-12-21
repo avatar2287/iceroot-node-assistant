@@ -56,7 +56,9 @@ class IceRootAPI:
         return await self._post("/api/network/status", self.network_identifier)
 
     async def validator(self, identifier: str) -> dict[str, Any]:
-        field = "address" if identifier.lower().startswith("tice1") else "name"
+        field = (
+            "address" if identifier.lower().startswith(("tice1", "ice1")) else "name"
+        )
         payload = {
             **self.network_identifier,
             "validator_identifier": {field: identifier},

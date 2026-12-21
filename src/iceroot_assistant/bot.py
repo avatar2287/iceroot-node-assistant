@@ -99,7 +99,13 @@ def build_router(api: IceRootAPI, db: Database, settings: Settings) -> Router:
 
     @router.callback_query(F.data.startswith("lang:"))
     async def language_callback(callback: CallbackQuery) -> None:
+        if not limiter.allow(callback.from_user.id):
+            await callback.answer()
+            return
         selected = callback.data.split(":", 1)[1]
+        if selected not in {"ru", "en"}:
+            await callback.answer()
+            return
         await db.set_language(callback.from_user.id, selected)
         await callback.answer()
         if callback.message:

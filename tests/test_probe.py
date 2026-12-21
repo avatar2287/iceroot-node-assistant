@@ -13,10 +13,10 @@ def test_memory_available_percent() -> None:
 def test_doctor_parser_keeps_warn_and_fail_only() -> None:
     report = {
         "format": "heartwood-doctor-report/2",
-        "checks": [
-            {"id": "clock.sync", "status": "PASS", "message": "ok"},
-            {"id": "forger.link", "status": "FAIL", "message": "relay unavailable"},
-            {"id": "disk.space", "status": "WARN", "summary": "almost full"},
+        "findings": [
+            {"id": "clock.sync", "status": "pass", "advice": "ok"},
+            {"id": "forger.link", "status": "fail", "advice": "relay unavailable"},
+            {"id": "disk.space", "status": "warn", "advice": "almost full"},
         ],
     }
     findings = parse_doctor_report(report)
@@ -32,6 +32,10 @@ def test_probe_messages_are_change_only() -> None:
         "findings": {"host.disk": {"severity": "WARN", "message": "disk is 90% used"}}
     }
     assert messages("relay", "en", old, {"host.disk": finding}) == []
+    assert (
+        messages("relay", "en", old, {"host.disk": Finding("WARN", "disk is 89% used")})
+        == []
+    )
     assert "recovered" in messages("relay", "en", old, {})[0]
 
 
