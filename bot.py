@@ -385,7 +385,7 @@ def notify_changes(old, now):
         unknown_alerted = True
     if now["synced"] is not None and now["sync_candidate_count"] >= 2:
         if unknown_alerted:
-            changes.append(tr(("public_sync_recovered" if now["synced"] else "public_sync_lost") if PUBLIC_MODE else ("sync_recovered" if now["synced"] else "sync_lost"))
+            changes.append(tr(("public_sync_recovered" if now["synced"] else "public_sync_lost") if PUBLIC_MODE else ("sync_recovered" if now["synced"] else "sync_lost")))
         elif stable is not None and stable != now["synced"]:
             changes.append(tr(("public_sync_recovered" if now["synced"] else "public_sync_lost") if PUBLIC_MODE else ("sync_recovered" if now["synced"] else "sync_lost")))
         stable = now["synced"]
