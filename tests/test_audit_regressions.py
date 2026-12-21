@@ -88,6 +88,38 @@ class AuditRegressions(unittest.TestCase):
             self.assertTrue(any("Public API" in x for x in alerts))
             self.assertFalse(any("Relay/API" in x for x in alerts))
 
+    def test_m4_install_validation_rejects_invalid_validator_names(self):
+        from pathlib import Path
+        setup = Path("setup.sh").read_text(encoding="utf-8")
+        self.assertIn("^[a-z]{1,20}$", setup)
+        self.assertIn("tice1|ice1", setup)
+
+    def test_l3_blocks_button_shows_rank(self):
+        self.assertIn("Rank:", bot.blocks_text(sample(50, 50)))
+
+    def test_l5_same_host_forger_is_documented(self):
+        from pathlib import Path
+        text = Path("docs/FORGER.md").read_text(encoding="utf-8")
+        self.assertIn("FORGER_PEER_IP=127.0.0.1", text)
+
+    def test_l6_docker_base_is_digest_pinned(self):
+        from pathlib import Path
+        text = Path("Dockerfile").read_text(encoding="utf-8")
+        self.assertRegex(text.splitlines()[0], r"^FROM python:3[.]12-slim@sha256:[a-f0-9]{64}$")
+
+    def test_h1_missing_target_reports_uncertainty(self):
+        s = sample(50, 50, target=None)
+        self.assertIn("unknown", bot.advice(s).lower())
+
+    def test_m5_rank_total_change_across_small_steps(self):
+        old = sample(50, 50, rank=8)
+        one = sample(50, 50, rank=9)
+        self.assertFalse(any("Rank:" in x for x in bot.notify_changes(old, one)))
+        two = sample(50, 50, rank=10)
+        self.assertFalse(any("Rank:" in x for x in bot.notify_changes(one, two)))
+        three = sample(50, 50, rank=11)
+        self.assertTrue(any("Rank:" in x for x in bot.notify_changes(two, three)))
+
     def test_m5_rank_one_step_is_silent_and_three_is_alert(self):
         old = sample(50, 50, rank=8)
         self.assertFalse(any("Rank:" in x

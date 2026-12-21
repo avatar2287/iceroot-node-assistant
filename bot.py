@@ -36,6 +36,7 @@ BUTTONS = {
 }
 TEXTS = {
     "ru": {
+        "sync_unknown": "⚠️ Состояние синхронизации неизвестно: нет целевой высоты (возможно, отсутствуют пиры). Проверьте узел и сеть.",
         "public_sync_problem": "⚠️ Публичный API показывает отставание сети. Это не диагноз вашей локальной ноды.",
         "public_sync_lost": "⚠️ Публичный API сообщает о потере синхронизации. Состояние вашего relay неизвестно.",
         "public_sync_recovered": "✅ Публичный API снова синхронизирован. Это не проверка вашего relay.",
@@ -64,8 +65,8 @@ TEXTS = {
         "ok": "✅ Явных проблем по доступным данным нет. Ничего делать не нужно.",
         "status": "🟢 СОСТОЯНИЕ {name}\n\n{api_label}: {sync}\nВысота: {height} / {target}\nForger: {forger}\nВалидатор: {status}\nРанг: {rank}\nВес голосов: {weight} tROOT\nГолосующих: {voters}\nРаунд: {round}\nАттестация: {attestation} (версия {version})\nВ составе раунда: {assignment}\n\n{advice}",
         "position": "да, место {position} (не гарантия блока)", "not_assigned": "нет — нормально",
-        "blocks_assigned": "🧱 Раунд {round}: {name} назначен, позиция {position}, блоков в ответе: {blocks}.\n\nНе меняйте signing record и настройки подписи.",
-        "blocks_not_assigned": "⏳ Раунд {round}: {name} не назначен. Это нормально.",
+        "blocks_assigned": "🧱 Раунд {round}: {name} в активном составе, место {position}, блоков в ответе: {blocks}. Наличие места не гарантирует блок.\n\nНе меняйте signing record и настройки подписи.",
+        "blocks_not_assigned": "⏳ Раунд {round}: {name} вне состава. Сейчас нет места для производства блоков.",
         "guide": "⚠️ ЧАСТЫЕ ПРОБЛЕМЫ\n\n🔴 Relay не синхронизирован → подождите 5 минут, проверьте снова; затем логи relay.\n\n🔴 Forger не подключён → проверьте соединение и службы, не запускайте второй forger.\n\n🔴 Аттестация устарела → через 2 минуты повторите проверку, затем сверьте раунды и логи.\n\n🧱 Пропуск блока → проверьте назначение, соединение и логи.\n\n⬆️ Обновление Heartwood → только официальный релиз и проверка высоты активации.\n\n🔐 Никогда не удаляйте signing record и не отправляйте ключи, seed или пароли.",
         "help": "📋 Если всё зелёное — ничего делать не нужно.\nПри предупреждении сначала повторите проверку. Не трогайте ключи и signing record.\nЕсли проблема сохраняется — используйте «📤 Отчёт».",
         "report": "📤 ОТЧЁТ О НОДЕ", "unknown_command": "Используйте кнопки внизу сообщения. /language — сменить язык.",
@@ -85,6 +86,7 @@ TEXTS = {
         "language_saved": "✅ Язык переключён: русский.",
     },
     "en": {
+        "sync_unknown": "⚠️ Synchronization status is unknown: target height is missing (possibly no peers). Check node connectivity.",
         "public_sync_problem": "⚠️ Public API reports unsynchronized network data. This does not diagnose your private relay.",
         "public_sync_lost": "⚠️ Public API reports lost synchronization. Your own relay status is unknown.",
         "public_sync_recovered": "✅ Public API is synchronized again. This does not verify your relay.",
@@ -113,8 +115,8 @@ TEXTS = {
         "ok": "✅ No obvious issues in available data. No action needed.",
         "status": "🟢 STATUS {name}\n\n{api_label}: {sync}\nHeight: {height} / {target}\nForger: {forger}\nValidator: {status}\nRank: {rank}\nVote weight: {weight} tROOT\nVoters: {voters}\nRound: {round}\nAttestation: {attestation} (version {version})\nIn round roster: {assignment}\n\n{advice}",
         "position": "yes, seat {position} (not guaranteed block)", "not_assigned": "no — normal",
-        "blocks_assigned": "🧱 Round {round}: {name} is assigned, position {position}, blocks in response: {blocks}.\n\nDo not change the signing record or signing configuration.",
-        "blocks_not_assigned": "⏳ Round {round}: {name} is not assigned. This is normal.",
+        "blocks_assigned": "🧱 Round {round}: {name} is seated, position {position}, blocks in response: {blocks}. A seat does not guarantee a block.\n\nDo not change the signing record or signing configuration.",
+        "blocks_not_assigned": "⏳ Round {round}: {name} is outside the active set. No block-production seat.",
         "guide": "⚠️ COMMON ISSUES\n\n🔴 Relay out of sync → wait 5 minutes, check again, then inspect relay logs.\n\n🔴 Forger disconnected → check services and connectivity; do not start another forger.\n\n🔴 Old attestation → retry in 2 minutes, compare rounds and logs.\n\n🧱 Missed block → verify round assignment, connectivity and logs.\n\n⬆️ Heartwood update → use official release and verify activation height.\n\n🔐 Never delete the signing record or share keys, seed phrases or passwords.",
         "help": "📋 If everything is green, no action is needed.\nIf alerted, retry first. Do not touch signing keys or records.\nFor persistent issues, use 📤 Report.",
         "report": "📤 NODE REPORT", "unknown_command": "Use the buttons below. /language — switch language.",
@@ -276,16 +278,16 @@ def show_link(value, lag=None):
 def advice(s):
     if s["synced"] is False:
         return tr("public_sync_problem" if PUBLIC_MODE else "sync_problem")
+    if s["synced"] is None:
+        return tr("sync_unknown")
     if s["forger"] is False and not PUBLIC_MODE:
         return tr("link_problem")
     if s["lag"] is not None and s["lag"] > 2:
         return tr("lag_problem", lag=s["lag"])
-    if s["lag"] is None and s.get("seated"):
-        return tr("attestation_missing_advice")
-    if s["lag"] is None:
-        return tr("lag_unknown")
     if not s.get("seated"):
         return tr("unseated_advice")
+    if s["lag"] is None:
+        return tr("attestation_missing_advice")
     return tr("ok")
 
 
@@ -371,12 +373,15 @@ def notify_changes(old, now):
     now["stable_synced"] = stable
     if not PUBLIC_MODE and old.get("forger") != now["forger"] and now["forger"] is not None:
         changes.append(tr("link_recovered" if now["forger"] else "link_lost"))
+    baseline_rank = old.get("notified_rank", old.get("rank"))
+    now["notified_rank"] = baseline_rank
     if old.get("seated") != now.get("seated"):
         changes.append(tr("seat_entered" if now["seated"] else "seat_left"))
-    elif (isinstance(old.get("rank"), int) and isinstance(now.get("rank"), int)
-          and abs(now["rank"] - old["rank"]) >= 3):
+    elif (isinstance(baseline_rank, int) and isinstance(now.get("rank"), int)
+          and abs(now["rank"] - baseline_rank) >= 3):
         changes.append(tr("rank_changed", label=tr("rank_label"),
-                          old=old["rank"], new=now["rank"]))
+                          old=baseline_rank, new=now["rank"]))
+        now["notified_rank"] = now["rank"]
     if old.get("status") != now.get("status"):
         changes.append(tr("rank_changed", label=tr("status_label"),
                           old=old.get("status", "—"), new=now.get("status", "—")))
@@ -405,23 +410,11 @@ def monitor():
     path = STATE_DIR / "status.json"
     error_path = STATE_DIR / "error.json"
     while True:
+        # Collect errors must never be confused with Telegram delivery errors.
         try:
             new = collect()
-            with LOCK:
-                old = safe_json(path)
-                had_error = error_path.exists()
-                if had_error:
-                    send(tr("api_recovered"))
-                if not old:
-                    send(tr("monitor_start", status=status_text(new)))
-                else:
-                    for item in notify_changes(old, new):
-                        send(item)
-                save_json(path, new)
-                if had_error:
-                    error_path.unlink(missing_ok=True)
         except Exception as exc:
-            LOG.warning("monitor cycle error: %s", type(exc).__name__)
+            LOG.warning("status collection failed: %s", type(exc).__name__)
             with LOCK:
                 previous_error = safe_json(error_path).get("kind")
                 if previous_error != classify_error(exc):
@@ -429,7 +422,29 @@ def monitor():
                         send(tr(classify_error(exc)))
                         save_json(error_path, {"kind": classify_error(exc)})
                     except Exception:
-                        pass
+                        LOG.warning("Telegram delivery failed while reporting a collection error")
+            time.sleep(CHECK_SECONDS)
+            continue
+
+        try:
+            with LOCK:
+                old = safe_json(path)
+                had_error = error_path.exists()
+                if had_error:
+                    send(tr("api_recovered"))
+                if not old:
+                    # Initialize alert counters on the first successful sample.
+                    if new.get("seated") and new.get("lag") is None:
+                        new["missing_attestation_checks"] = 1
+                    send(tr("monitor_start", status=status_text(new)))
+                else:
+                    for message in notify_changes(old, new):
+                        send(message)
+                save_json(path, new)
+                if had_error:
+                    error_path.unlink(missing_ok=True)
+        except Exception as exc:
+            LOG.warning("Telegram delivery/state persistence error: %s", type(exc).__name__)
         time.sleep(CHECK_SECONDS)
 
 
