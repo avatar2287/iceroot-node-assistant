@@ -47,6 +47,7 @@ TEXTS = {
         "unseated_advice": "ℹ️ Валидатор вне активного состава: место для производства блоков не выделено; проверьте ранг и голоса.",
         "seat_entered": "🟢 Валидатор вошёл в активный состав.",
         "seat_left": "🟠 Валидатор вышел из активного состава — сейчас нет места для блоков.",
+        "sync_unknown_alert": "⚠️ Синхронизация relay неизвестна две проверки подряд: целевая высота отсутствует. Проверьте пиры и сеть; повторите проверку.",
         "possible_missed_block": "⚠️ Возможный пропуск блока в раунде {round}: в последнем ответе было 0 произведённых блоков. Сверьте официальный индексер и логи.",
         "rank_readout": "Ранг: {rank}",
         "validator_missing": "🚨 Валидатор не найден: проверьте VALIDATOR_NAME в .env.",
@@ -97,6 +98,7 @@ TEXTS = {
         "unseated_advice": "ℹ️ Validator is outside the active set: no seat for block production. Check ranking and votes.",
         "seat_entered": "🟢 Validator entered the active set.",
         "seat_left": "🟠 Validator left the active set — no block-production seat.",
+        "sync_unknown_alert": "⚠️ Relay synchronization is unknown on two consecutive checks: target height is missing. Check peers and connectivity, then retry.",
         "possible_missed_block": "⚠️ Possible missed block in round {round}: last reported block count was zero. Verify via official indexer and logs.",
         "rank_readout": "Rank: {rank}",
         "validator_missing": "🚨 Validator not found. Check VALIDATOR_NAME in .env.",
@@ -366,10 +368,18 @@ def notify_changes(old, now):
         now["sync_candidate_count"] = min(int(old.get("sync_candidate_count", 1)) + 1, 10000)
     # Compare with last notified stable sync state, not a one-cycle observation.
     stable = old.get("stable_synced", old.get("synced"))
+    unknown_alerted = bool(old.get("sync_unknown_alerted", False))
+    if now["synced"] is None and now["sync_candidate_count"] >= 2 and not unknown_alerted:
+        changes.append(tr("sync_unknown_alert"))
+        unknown_alerted = True
     if now["synced"] is not None and now["sync_candidate_count"] >= 2:
-        if stable is not None and stable != now["synced"]:
+        if unknown_alerted and now["synced"] is True:
+            changes.append(tr("public_sync_recovered" if PUBLIC_MODE else "sync_recovered"))
+        elif stable is not None and stable != now["synced"]:
             changes.append(tr(("public_sync_recovered" if now["synced"] else "public_sync_lost") if PUBLIC_MODE else ("sync_recovered" if now["synced"] else "sync_lost")))
         stable = now["synced"]
+        unknown_alerted = False
+    now["sync_unknown_alerted"] = unknown_alerted
     now["stable_synced"] = stable
     # Require two identical abnormal link readings before notifying, to avoid
     # transient socket/ss sampling errors.
@@ -408,16 +418,7 @@ def notify_changes(old, now):
     if old.get("status") != now.get("status"):
         changes.append(tr("rank_changed", label=tr("status_label"),
                           old=old.get("status", "—"), new=now.get("status", "—")))
-    # A reported zero blocks at the end of a seated round is a *possible* miss.
-    # Never treat an absent blocks_produced field as zero.
-    try:
-        round_changed = int(now["round"]) > int(old["round"])
-        if (round_changed and old.get("in_round") and old.get("blocks_known")
-                and int(old.get("blocks", 0)) == 0):
-            changes.append(tr("possible_missed_block", round=old["round"]))
-    except (TypeError, ValueError, KeyError):
-        pass
-    return changes
+    # Do not infer missed blocks from a pre-round-end poll: the validator\n    # may forge after the last poll, and historical round data is unavailable.\n    # Re-enable only with a reliable finalized block/slot source.\n    return changes
 
 
 def classify_error(exc):
@@ -471,6 +472,16 @@ def monitor():
         time.sleep(CHECK_SECONDS)
 
 
+def checked_collect():
+    """Report collection errors with specific guidance for interactive commands."""
+    try:
+        return collect()
+    except Exception as exc:
+        LOG.warning("interactive collection failed: %s", type(exc).__name__)
+        send(tr(classify_error(exc)))
+        return None
+
+
 def handle(text):
     global LANGUAGE
     # Any configured chat can toggle its own bot language. Stored across restarts.
@@ -482,15 +493,21 @@ def handle(text):
         send(tr("started"))
     elif text in (BUTTONS["ru"][0], BUTTONS["en"][0],
                   BUTTONS["ru"][1], BUTTONS["en"][1], "/status", "/check"):
-        send(status_text(collect()))
+        result = checked_collect()
+        if result is not None:
+            send(status_text(result))
     elif text in (BUTTONS["ru"][2], BUTTONS["en"][2], "/blocks"):
-        send(blocks_text(collect()))
+        result = checked_collect()
+        if result is not None:
+            send(blocks_text(result))
     elif text in (BUTTONS["ru"][3], BUTTONS["en"][3], "/help"):
         send(tr("help"))
     elif text in (BUTTONS["ru"][4], BUTTONS["en"][4], "/problems"):
         send(problem_text())
     elif text in (BUTTONS["ru"][5], BUTTONS["en"][5], "/report"):
-        send(report_text(collect()))
+        result = checked_collect()
+        if result is not None:
+            send(report_text(result))
     else:
         send(tr("unknown_command"))
 
