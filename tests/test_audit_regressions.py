@@ -66,14 +66,47 @@ class AuditRegressions(unittest.TestCase):
         unseated = sample(50, None, seated=False)
         self.assertIn("no seat", bot.advice(unseated))
 
-    def test_m2_previous_round_zero_blocks_possible_miss(self):
+    def test_n1_round_transition_does_not_assume_missed_block(self):
         old = sample(50, 50, blocks=0)
         nxt = sample(51, 51, blocks=0)
         found = bot.notify_changes(old, nxt)
-        self.assertTrue(any("Possible missed block" in m for m in found))
+        self.assertFalse(any("Possible missed block" in m for m in found))
         old["blocks_known"] = False
         self.assertFalse(any("Possible missed block" in m
                              for m in bot.notify_changes(old, sample(51, 51))))
+
+    def test_n1_late_slot_does_not_false_alarm(self):
+        old = sample(100, 100, blocks=0)
+        old["position"] = 52
+        new = sample(101, 101, blocks=0)
+        alerts = bot.notify_changes(old, new)
+        self.assertFalse(any("Possible missed block" in m for m in alerts))
+
+    def test_n2_unknown_sync_two_polls_and_recovery(self):
+        old = sample(100, 100)
+        first = {**sample(101, 101), "synced": None}
+        self.assertFalse(any("unknown" in m.lower()
+                             for m in bot.notify_changes(old, first)))
+        second = {**sample(102, 102), "synced": None}
+        self.assertTrue(any("unknown" in m.lower()
+                            for m in bot.notify_changes(first, second)))
+        third = {**sample(103, 103), "synced": None}
+        self.assertFalse(any("unknown" in m.lower()
+                             for m in bot.notify_changes(second, third)))
+        fourth = sample(104, 104)
+        self.assertFalse(any("synchronized again" in m
+                             for m in bot.notify_changes(third, fourth)))
+        fifth = sample(105, 105)
+        self.assertTrue(any("synchronized again" in m
+                            for m in bot.notify_changes(fourth, fifth)))
+
+    def test_n3_interactive_error_uses_classifier(self):
+        import urllib.error
+        with patch.object(bot, "PUBLIC_MODE", False), \
+             patch.object(bot, "collect", side_effect=urllib.error.URLError("down")), \
+             patch.object(bot, "send") as send:
+            bot.handle("/status")
+            send.assert_called_once_with(bot.tr("relay_unreachable"))
 
     def test_m3_public_mode_never_claims_private_relay(self):
         s = sample(50, 50)
