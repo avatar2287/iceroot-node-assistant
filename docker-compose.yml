@@ -4,7 +4,7 @@ services:
     restart: unless-stopped
     env_file: .env
     volumes:
-      - ./data:/data
+      - assistant-data:/data
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -12,4 +12,7 @@ services:
     read_only: true
     tmpfs:
       - /tmp
+
+volumes:
+  assistant-data:
 
