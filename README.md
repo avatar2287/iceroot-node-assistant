@@ -69,7 +69,8 @@ Stop and remove the container without deleting subscriptions:
 docker compose down
 ```
 
-The SQLite database remains in `./data`.
+The SQLite database remains in the Docker named volume `assistant-data`. To remove it
+deliberately, use `docker compose down -v`; normal updates and `docker compose down` keep it.
 
 ## Install without Docker (systemd)
 
