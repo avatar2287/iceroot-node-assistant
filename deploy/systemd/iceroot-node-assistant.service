@@ -1,0 +1,23 @@
+[Unit]
+Description=IceRoot Node Assistant Telegram bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=iceroot-assistant
+Group=iceroot-assistant
+WorkingDirectory=/opt/iceroot-node-assistant
+EnvironmentFile=/etc/iceroot-node-assistant.env
+ExecStart=/opt/iceroot-node-assistant/.venv/bin/python -m iceroot_assistant
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/iceroot-node-assistant
+
+[Install]
+WantedBy=multi-user.target
+
