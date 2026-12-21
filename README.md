@@ -64,13 +64,13 @@ docker compose up -d --build
 
 ### Ограничения BETA
 
-- Автоматическое обнаружение **пропущенных блоков отключено**: неполный снимок текущего раунда может дать ложную тревогу. Кнопка «🧱 Блоки и место» показывает наблюдаемые данные раунда, но не подтверждает успешную подпись.
+- Автоматические уведомления о **пропущенных слотах** используют read-only индексер IceRoot (`/search/missed-slots`). Бот сообщает **только о новых подтверждённых пропусках**, а не об успешных блоках: требует повторного появления той же записи и минимум 6 последующих индексированных блоков. При первом запуске старые пропуски не рассылаются. Если индексер недоступен или отстаёт, предупреждение может задержаться или не прийти; кнопка «🧱 Блоки и место» показывает текущий раунд, но не доказывает успешную подпись.
 - Аттестация forger и видимое TCP-соединение **не доказывают**, что блоки успешно создаются; при подозрении сверяйте официальный индексер и логи.
 - Фоновый мониторинг использует сохраняемую очередь уведомлений: при частичном отказе Telegram успешно подтверждённые сообщения не отправляются повторно. Но при сбое **между получением Telegram и фиксацией подтверждения** возможен дубль. Ошибки самого опроса API пока доставляются отдельно, без этой очереди.
 - Не подтверждены полноценная сборка Docker на чистой Ubuntu 24.04 и полнота аттестаций в публичном API; публичный режим не диагностирует ваш собственный relay.
 - Не используйте проект как единственный источник контроля состояния валидатора.
 
-### Безопасность
+Для тестнета по умолчанию используется `https://api-testnet.iceroot.com/indexer/api`. Установите `INDEXER_API_BASE` для своего индексера, если нужно; пустое значение отключает контроль пропущенных слотов. Проверка индексера не требует приватных ключей.\n\n### Безопасность
 - Каждый оператор использует собственный токен и chat ID. Бот принимает команды только от указанного чата.
 - Бот **не перезапускает Heartwood, не отправляет транзакции, не читает ключи**.
 - Токен в `.env` — никогда не публикуйте файл, журналы с токеном или приватные IP.
@@ -127,13 +127,13 @@ Logs: `docker compose logs --tail=50`. Update: `git pull --ff-only && docker com
 
 ### BETA limitations
 
-- Automated **missed-block alerts are disabled** until reliable finalized slot/block evidence is available. The Blocks button reports observed current-round data only.
+- Automatic **missed-slot alerts** use the read-only IceRoot indexer (`/search/missed-slots`). The bot warns **only about newly observed missed slots**, never successful blocks: it requires the same record on two polls and at least 6 additional indexed blocks. Initial startup never replays old misses. If the indexer is unavailable or lagging, an alert may be late or absent. The Blocks button reports current-round data, not proof of successful signing.
 - Forger attestation and a visible TCP link **do not prove successful block production**; use the official indexer and logs for confirmation.
 - A persisted notification outbox avoids resending already acknowledged messages after partial failures. However, a crash **after Telegram receives a message but before local acknowledgement** may still duplicate it. API-collection failure alerts currently use a separate delivery path.
 - Live Docker deployment on a clean Ubuntu 24.04 host and completeness of public-API attestation data remain unverified. Public mode cannot diagnose your private relay.
 - Do not rely on this assistant as your only monitoring system.
 
-### Security and scope
+Testnet uses `https://api-testnet.iceroot.com/indexer/api` by default. Set `INDEXER_API_BASE` to a trusted custom indexer, or leave it empty to disable missed-slot alerts. No private keys are needed.\n\n### Security and scope
 - Local relay mode requires running on the Linux relay host with API reachable at `127.0.0.1:17669` via Docker host networking. **Never expose this port to the internet**.
 - Public API reports public proxy/network state, **not your private node health**.
 - Forger TCP link observation is optional and is not proof of successful block signing.
