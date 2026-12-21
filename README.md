@@ -62,6 +62,14 @@ docker compose up -d --build
 
 Команда `/language` сохраняет язык в `language.json` внутри Docker-тома. При перезапуске этот выбор имеет приоритет над `LANGUAGE` из `.env`. Чтобы изменить язык, лучше нажмите `/language` в Telegram. Не удаляйте весь том ради смены языка.
 
+### Ограничения BETA
+
+- Автоматическое обнаружение **пропущенных блоков отключено**: неполный снимок текущего раунда может дать ложную тревогу. Кнопка «🧱 Блоки и место» показывает наблюдаемые данные раунда, но не подтверждает успешную подпись.
+- Аттестация forger и видимое TCP-соединение **не доказывают**, что блоки успешно создаются; при подозрении сверяйте официальный индексер и логи.
+- Фоновый мониторинг использует сохраняемую очередь уведомлений: при частичном отказе Telegram успешно подтверждённые сообщения не отправляются повторно. Но при сбое **между получением Telegram и фиксацией подтверждения** возможен дубль. Ошибки самого опроса API пока доставляются отдельно, без этой очереди.
+- Не подтверждены полноценная сборка Docker на чистой Ubuntu 24.04 и полнота аттестаций в публичном API; публичный режим не диагностирует ваш собственный relay.
+- Не используйте проект как единственный источник контроля состояния валидатора.
+
 ### Безопасность
 - Каждый оператор использует собственный токен и chat ID. Бот принимает команды только от указанного чата.
 - Бот **не перезапускает Heartwood, не отправляет транзакции, не читает ключи**.
@@ -116,6 +124,14 @@ The installer asks for your token, chat ID, validator identifier, language and w
 For a manual setup, copy `.env.example` to `.env`, fill it in, and run `chmod 600 .env && docker compose up -d --build`.
 
 Logs: `docker compose logs --tail=50`. Update: `git pull --ff-only && docker compose up -d --build`.
+
+### BETA limitations
+
+- Automated **missed-block alerts are disabled** until reliable finalized slot/block evidence is available. The Blocks button reports observed current-round data only.
+- Forger attestation and a visible TCP link **do not prove successful block production**; use the official indexer and logs for confirmation.
+- A persisted notification outbox avoids resending already acknowledged messages after partial failures. However, a crash **after Telegram receives a message but before local acknowledgement** may still duplicate it. API-collection failure alerts currently use a separate delivery path.
+- Live Docker deployment on a clean Ubuntu 24.04 host and completeness of public-API attestation data remain unverified. Public mode cannot diagnose your private relay.
+- Do not rely on this assistant as your only monitoring system.
 
 ### Security and scope
 - Local relay mode requires running on the Linux relay host with API reachable at `127.0.0.1:17669` via Docker host networking. **Never expose this port to the internet**.
