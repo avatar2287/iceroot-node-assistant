@@ -21,6 +21,13 @@ class BotTests(unittest.TestCase):
                 "version": "v1", "lag": 0, "in_round": False,
                 "position": "—", "blocks": 0}
 
+    def test_unknown_validator_not_reported_healthy(self):
+        with patch.object(bot, "api", side_effect=[
+                {"sync_status": {"synced": True}},
+                {"validator": {}}, {"round": 10, "validators": []}]):
+            with self.assertRaisesRegex(ValueError, "Validator not found"):
+                bot.collect()
+
     def test_weight(self):
         self.assertEqual(bot.weight("1000000000000000000"), "1")
         self.assertEqual(bot.weight("0"), "0")

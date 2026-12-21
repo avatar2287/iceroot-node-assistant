@@ -183,6 +183,8 @@ def collect():
                         "address" if NAME.startswith(("tice1", "ice1")) else "name": NAME
                     }}).get("validator") or {}
     rounds = api("/api/round/validators", NETWORK)
+    if not validator.get("name"):
+        raise ValueError("Validator not found in API response")
     ranking = validator.get("ranking") or {}
     attest = validator.get("attestation") or {}
     sync = network.get("sync_status") or {}
