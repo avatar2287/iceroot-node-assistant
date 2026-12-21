@@ -88,6 +88,51 @@ class AuditRegressions(unittest.TestCase):
             self.assertTrue(any("Public API" in x for x in alerts))
             self.assertFalse(any("Relay/API" in x for x in alerts))
 
+    def test_m4_installer_rejects_bad_name_without_creating_env(self):
+        import shutil
+        import subprocess
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            shutil.copyfile("setup.sh", root / "setup.sh")
+            fakebin = root / "bin"
+            fakebin.mkdir()
+            docker = fakebin / "docker"
+            docker.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            docker.chmod(0o755)
+            env = os.environ.copy()
+            env["PATH"] = str(fakebin) + os.pathsep + env.get("PATH", "")
+            input_text = "123456789:abcdefghijklmnopqrstuvwxyz\nM\n11111111\nINVALID-2\n"
+            run = subprocess.run(["bash", "setup.sh"], input=input_text,
+                                 capture_output=True, text=True, cwd=root, env=env, timeout=15)
+            self.assertNotEqual(run.returncode, 0)
+            self.assertIn("Invalid validator identifier", run.stdout)
+            self.assertFalse((root / ".env").exists())
+
+    def test_m4_installer_accepts_valid_name_and_private_env(self):
+        import shutil
+        import subprocess
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            shutil.copyfile("setup.sh", root / "setup.sh")
+            fakebin = root / "bin"
+            fakebin.mkdir()
+            docker = fakebin / "docker"
+            docker.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            docker.chmod(0o755)
+            env = os.environ.copy()
+            env["PATH"] = str(fakebin) + os.pathsep + env.get("PATH", "")
+            input_text = "123456789:abcdefghijklmnopqrstuvwxyz\nM\n11111111\nexample\nen\n2\n"
+            run = subprocess.run(["bash", "setup.sh"], input=input_text,
+                                 capture_output=True, text=True, cwd=root, env=env, timeout=15)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("VALIDATOR_NAME=example", (root / ".env").read_text(encoding="utf-8"))
+            self.assertIn("LANGUAGE=en", (root / ".env").read_text(encoding="utf-8"))
+            self.assertEqual((root / ".env").stat().st_mode & 0o777, 0o600)
+
     def test_m4_install_validation_rejects_invalid_validator_names(self):
         from pathlib import Path
         setup = Path("setup.sh").read_text(encoding="utf-8")
