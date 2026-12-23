@@ -356,7 +356,7 @@ def seat_guard_update(state, force=False):
 def blocks_text(s):
     base = tr("blocks_assigned" if s["in_round"] else "blocks_not_assigned", **s)
     guard, _alert = seat_guard_update(s)
-    return base + "\n\n" + seat_message(guard)
+    return base + "\n" + tr("rank_readout", rank=s["rank"]) + "\n\n" + seat_message(guard)
 
 
 def problem_text():
