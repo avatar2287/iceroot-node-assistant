@@ -13,6 +13,8 @@ import urllib.request
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+from seat_guard import as_troot, cutoff_from_directory, keep_history, message as seat_message, summary as seat_summary
+
 TOKEN = os.environ["BOT_TOKEN"]
 CHAT_ID = str(os.environ["CHAT_ID"])
 NAME = os.environ.get("VALIDATOR_NAME", "").strip()
@@ -27,70 +29,13 @@ FORGER_PORT = int(os.environ.get("FORGER_PORT", "17668"))
 CHECK_SECONDS = max(30, int(os.environ.get("CHECK_SECONDS", "60")))
 STATE_DIR = Path(os.environ.get("STATE_DIR", "/data"))
 NETWORK = {"network_identifier": {"blockchain": "iceroot", "network": NETWORK_NAME}}
-LANGUAGE = os.environ.get("LANGUAGE", "ru").lower()
-if LANGUAGE not in {"ru", "en"}:
-    raise SystemExit("LANGUAGE must be ru or en")
+LANGUAGE = "en"  # One maintained language for the public community bot.
 
 BUTTONS = {
-    "ru": ("🟢 Статус", "🔄 Проверить сейчас", "🧱 Блоки и место",
-           "📋 Что делать?", "⚠️ Возможные проблемы", "📤 Отчёт"),
     "en": ("🟢 Status", "🔄 Check now", "🧱 Blocks & rank",
            "📋 What to do?", "⚠️ Common issues", "📤 Report"),
 }
 TEXTS = {
-    "ru": {
-        "sync_unknown": "⚠️ Состояние синхронизации неизвестно: нет целевой высоты (возможно, отсутствуют пиры). Проверьте узел и сеть.",
-        "public_sync_problem": "⚠️ Публичный API показывает отставание сети. Это не диагноз вашей локальной ноды.",
-        "public_sync_lost": "⚠️ Публичный API сообщает о потере синхронизации. Состояние вашего relay неизвестно.",
-        "public_sync_recovered": "✅ Публичный API снова синхронизирован. Это не проверка вашего relay.",
-        "api_label_local": "Relay (локальный API)",
-        "api_label_public": "Публичная сеть",
-        "attestation_missing_advice": "🚨 Нет актуальной аттестации валидатора с местом в составе. Проверьте forger и связь relay↔forger; не запускайте второй forger.",
-        "attestation_missing_alert": "🚨 ПРОБЛЕМА: у валидатора отсутствует актуальная аттестация две проверки подряд. Проверьте forger и связь с relay.",
-        "unseated_advice": "ℹ️ Валидатор вне активного состава: место для производства блоков не выделено; проверьте ранг и голоса.",
-        "seat_entered": "🟢 Валидатор вошёл в активный состав.",
-        "seat_left": "🟠 Валидатор вышел из активного состава — сейчас нет места для блоков.",
-        "sync_unknown_alert": "⚠️ Синхронизация relay неизвестна две проверки подряд: целевая высота отсутствует. Проверьте пиры и сеть; повторите проверку.",
-        "public_sync_unknown_alert": "⚠️ Публичный API не сообщает состояние синхронизации две проверки подряд. Это не диагноз вашего relay.",
-        "possible_missed_block": "⚠️ Возможный пропуск блока в раунде {round}: в последнем ответе было 0 произведённых блоков. Сверьте официальный индексер и логи.",
-        "confirmed_missed_slot": "🚨 ПРОПУЩЕН БЛОК: индексер зафиксировал пропущенный слот {slot} ({time}). Валидатор: {name}. Проверьте forger, signing record и логи. НЕ удаляйте и не сбрасывайте signing record.",
-        "rank_readout": "Ранг: {rank}",
-        "validator_missing": "🚨 Валидатор не найден: проверьте VALIDATOR_NAME в .env.",
-        "relay_unreachable": "🚨 Ваш локальный relay API не отвечает. Проверьте сервис и порт 17669, не перезапускайте forger наугад.",
-        "check_failed": "⚠️ Ошибка проверки состояния. Повторите проверку и посмотрите журнал бота.",
-        "started": "✅ Мониторинг включён. Выберите кнопку внизу. /language — сменить язык.",
-        "synced": "синхронизирован ✅", "unsynced": "нет синхронизации ❌",
-        "unknown": "неизвестно", "link_up": "соединение видно ✅",
-        "link_down": "соединение не обнаружено ⚠️", "link_na": "не проверяется",
-        "attestation_fresh": "аттестация свежая ✅ (TCP не проверяется)",
-        "sync_problem": "🔴 Проблема: relay не синхронизирован.\nЧто делать: проверьте через 5 минут. Если проблема осталась — отправьте «📤 Отчёт» оператору.",
-        "link_problem": "⚠️ Не видно соединения forger с relay.\nЧто делать: проверьте сеть и службы на обоих серверах. Не запускайте второй forger.",
-        "lag_unknown": "⚠️ Свежесть аттестации неизвестна. Проверьте данные валидатора и связь с relay.",
-        "lag_problem": "🔴 Аттестация отстаёт на {lag} раунд(а).\nЧто делать: повторите проверку через 2 минуты, затем проверьте связь relay↔forger.",
-        "assigned": "🧱 Валидатор в активном составе, но это не гарантирует блок в каждом раунде.",
-        "ok": "✅ Явных проблем по доступным данным нет. Ничего делать не нужно.",
-        "status": "🟢 СОСТОЯНИЕ {name}\n\n{api_label}: {sync}\nВысота: {height} / {target}\nForger: {forger}\nВалидатор: {status}\nРанг: {rank}\nВес голосов: {weight} tROOT\nГолосующих: {voters}\nРаунд: {round}\nАттестация: {attestation} (версия {version})\nВ составе раунда: {assignment}\n\n{advice}",
-        "position": "да, место {position} (не гарантия блока)", "not_assigned": "нет — нормально",
-        "blocks_assigned": "🧱 Раунд {round}: {name} в активном составе, место {position}, блоков в ответе: {blocks}. Наличие места не гарантирует блок.\n\nНе меняйте signing record и настройки подписи.",
-        "blocks_not_assigned": "⏳ Раунд {round}: {name} вне состава. Сейчас нет места для производства блоков.",
-        "guide": "⚠️ ЧАСТЫЕ ПРОБЛЕМЫ\n\n🔴 Relay не синхронизирован → подождите 5 минут, проверьте снова; затем логи relay.\n\n🔴 Forger не подключён → проверьте соединение и службы, не запускайте второй forger.\n\n🔴 Аттестация устарела → через 2 минуты повторите проверку, затем сверьте раунды и логи.\n\n🧱 Пропуск блока → проверьте назначение, соединение и логи.\n\n⬆️ Обновление Heartwood → только официальный релиз и проверка высоты активации.\n\n🔐 Никогда не удаляйте signing record и не отправляйте ключи, seed или пароли.",
-        "help": "📋 Если всё зелёное — ничего делать не нужно.\nПри предупреждении сначала повторите проверку. Не трогайте ключи и signing record.\nЕсли проблема сохраняется — используйте «📤 Отчёт».",
-        "report": "📤 ОТЧЁТ О НОДЕ", "unknown_command": "Используйте кнопки внизу сообщения. /language — сменить язык.",
-        "check_error": "🔴 Не удалось проверить состояние. Повторите через 2 минуты.",
-        "monitor_start": "🟢 Мониторинг запущен.\n\n{status}",
-        "api_down": "🚨 API IceRoot недоступен. Подождите 2 минуты и нажмите «🔄 Проверить сейчас».",
-        "api_recovered": "✅ Доступ к API восстановлен. Действий не требуется.",
-        "sync_recovered": "✅ Relay/API снова синхронизирован. Действий не требуется.",
-        "sync_lost": "🚨 Relay/API потерял синхронизацию. Что делать: проверьте через 5 минут.",
-        "lag_lost": "🚨 Аттестация устарела. Что делать: проверьте связь relay↔forger.",
-        "lag_recovered": "✅ Аттестация снова свежая.",
-        "link_recovered": "✅ Соединение forger восстановилось.",
-        "link_lost": "🚨 Не видно соединения forger. Проверьте связь и службы.",
-        "rank_changed": "📊 {label}: {old} → {new}.",
-        "rank_label": "Ранг", "seated_label": "Место в топе", "status_label": "Статус валидатора",
-        "round_joined": "🧱 {name} назначен в раунд {round}, позиция {position}.",
-        "language_saved": "✅ Язык переключён: русский.",
-    },
     "en": {
         "sync_unknown": "⚠️ Synchronization status is unknown: target height is missing (possibly no peers). Check node connectivity.",
         "public_sync_problem": "⚠️ Public API reports unsynchronized network data. This does not diagnose your private relay.",
@@ -111,7 +56,7 @@ TEXTS = {
         "validator_missing": "🚨 Validator not found. Check VALIDATOR_NAME in .env.",
         "relay_unreachable": "🚨 Your local relay API is not responding. Check service and port 17669; do not blindly restart the forger.",
         "check_failed": "⚠️ Status check failed. Retry and inspect the bot logs.",
-        "started": "✅ Monitoring enabled. Use the buttons below. /language — switch language.",
+        "started": "✅ Monitoring enabled. Use the buttons below.",
         "synced": "synchronized ✅", "unsynced": "not synchronized ❌",
         "unknown": "unknown", "link_up": "connection detected ✅",
         "link_down": "no connection detected ⚠️", "link_na": "not configured",
@@ -128,7 +73,7 @@ TEXTS = {
         "blocks_not_assigned": "⏳ Round {round}: {name} is outside the active set. No block-production seat.",
         "guide": "⚠️ COMMON ISSUES\n\n🔴 Relay out of sync → wait 5 minutes, check again, then inspect relay logs.\n\n🔴 Forger disconnected → check services and connectivity; do not start another forger.\n\n🔴 Old attestation → retry in 2 minutes, compare rounds and logs.\n\n🧱 Missed block → verify round assignment, connectivity and logs.\n\n⬆️ Heartwood update → use official release and verify activation height.\n\n🔐 Never delete the signing record or share keys, seed phrases or passwords.",
         "help": "📋 If everything is green, no action is needed.\nIf alerted, retry first. Do not touch signing keys or records.\nFor persistent issues, use 📤 Report.",
-        "report": "📤 NODE REPORT", "unknown_command": "Use the buttons below. /language — switch language.",
+        "report": "📤 NODE REPORT", "unknown_command": "Use the six buttons below.",
         "check_error": "🔴 Status check failed. Retry in 2 minutes.",
         "monitor_start": "🟢 Monitoring started.\n\n{status}",
         "api_down": "🚨 IceRoot API unavailable. Wait 2 minutes and press 🔄 Check now.",
@@ -297,6 +242,7 @@ def collect():
         "seated": bool(ranking.get("seated", ranking.get("within_cutoff", False))),
         "voters": ranking.get("voters", "—"),
         "weight": weight(ranking.get("vote_weight")),
+        "weight_base": ranking.get("vote_weight"),
         "attestation": attest.get("round", "—"),
         "version": attest.get("software_version") or attest.get("release") or "—",
         "round": round_now or "—",
@@ -343,8 +289,74 @@ def status_text(s):
               else tr("not_assigned"), advice=advice(s))
 
 
+def seat_guard_update(state, force=False):
+    """Keep 24h vote history and retrieve a verified cutoff at most once/10 min.
+
+    A fetch failure always invalidates the cutoff; never reuse stale rankings.
+    Neither a cutoff nor a vote margin represents an actual seat change.
+    """
+    if state.get("weight_base") is None:
+        return None, None
+    path = STATE_DIR / "seat_history.json"
+    now = time.time()
+    with LOCK:
+        previous = safe_json(path)
+        history = keep_history(previous.get("history", []), state.get("weight_base"), now)
+        if force or now - previous.get("last_directory_check", 0) >= 600:
+            try:
+                listing = api("/api/validator/list", NETWORK)
+                cutoff = cutoff_from_directory(listing)
+            except Exception as exc:
+                LOG.warning("seat directory unavailable: %s", type(exc).__name__)
+                cutoff = None
+            updated = {"history": history, "last_directory_check": now,
+                       "cutoff": cutoff, "cutoff_verified": cutoff is not None}
+        else:
+            updated = {"history": history,
+                       "last_directory_check": previous.get("last_directory_check", 0),
+                       "cutoff": previous.get("cutoff"),
+                       "cutoff_verified": bool(previous.get("cutoff_verified"))}
+        # Stored cutoff has a ten-minute maximum lifetime, and is only used
+        # after validation by cutoff_from_directory.
+        if now - updated["last_directory_check"] > 600:
+            updated["cutoff_verified"] = False
+        outcome = (seat_summary(state.get("rank"), state.get("weight_base"),
+                                updated["cutoff"], history, now)
+                   if updated["cutoff_verified"] else None)
+        previous_margin = previous.get("confirmed_margin")
+        current_margin = outcome["margin"] if outcome is not None else None
+        if current_margin is None:
+            updated["confirmed_margin"] = previous_margin
+            updated["candidate"] = None
+            updated["candidate_count"] = 0
+        else:
+            updated["confirmed_margin"] = previous_margin
+            if previous_margin is None:
+                updated["confirmed_margin"] = current_margin
+            elif (previous_margin > 0 and current_margin <= 0):
+                count = (int(previous.get("candidate_count", 0)) + 1
+                         if previous.get("candidate") == "crossed" else 1)
+                updated["candidate"] = "crossed"
+                updated["candidate_count"] = count
+                if count >= 2:
+                    updated["confirmed_margin"] = current_margin
+                    updated["candidate_count"] = 0
+                    updated["candidate"] = None
+                    updated["alert"] = ("⚠️ Seat Guard: vote cushion against rank 53 "
+                                        "has reached zero or below. Check the latest "
+                                        "voting ranks; this is NOT an automatic seat loss.")
+            else:
+                updated["confirmed_margin"] = current_margin
+                updated["candidate_count"] = 0
+                updated["candidate"] = None
+        save_json(path, updated)
+    return outcome, updated.get("alert")
+
+
 def blocks_text(s):
-    return tr("blocks_assigned" if s["in_round"] else "blocks_not_assigned", **s) + "\n" + tr("rank_readout", rank=s["rank"])
+    base = tr("blocks_assigned" if s["in_round"] else "blocks_not_assigned", **s)
+    guard, _alert = seat_guard_update(s)
+    return base + "\n\n" + seat_message(guard)
 
 
 def problem_text():
@@ -592,11 +604,19 @@ def monitor():
             time.sleep(CHECK_SECONDS)
             continue
 
+        # Seat ranking lookup is optional; it must not break core monitoring.
+        try:
+            _, seat_alert = seat_guard_update(new)
+        except Exception as exc:
+            LOG.warning("seat history update failed: %s", type(exc).__name__)
+            seat_alert = None
         try:
             with LOCK:
                 old = safe_json(path)
                 had_error = error_path.exists()
                 messages = [tr("api_recovered")] if had_error else []
+                if seat_alert:
+                    messages.append(seat_alert)
                 if not old:
                     if new.get("seated") and new.get("lag") is None:
                         new["missing_attestation_checks"] = 1
@@ -629,28 +649,23 @@ def checked_collect():
 
 
 def handle(text):
-    global LANGUAGE
-    # Any configured chat can toggle its own bot language. Stored across restarts.
     if text in ("/language", "/lang"):
-        LANGUAGE = "en" if LANGUAGE == "ru" else "ru"
-        save_json(STATE_DIR / "language.json", {"language": LANGUAGE})
-        send(tr("language_saved"))
+        send("English is the only supported language.")
     elif text == "/start":
         send(tr("started"))
-    elif text in (BUTTONS["ru"][0], BUTTONS["en"][0],
-                  BUTTONS["ru"][1], BUTTONS["en"][1], "/status", "/check"):
+    elif text in (BUTTONS["en"][0], BUTTONS["en"][1], "/status", "/check"):
         result = checked_collect()
         if result is not None:
             send(status_text(result))
-    elif text in (BUTTONS["ru"][2], BUTTONS["en"][2], "/blocks"):
+    elif text in (BUTTONS["en"][2], "/blocks"):
         result = checked_collect()
         if result is not None:
             send(blocks_text(result))
-    elif text in (BUTTONS["ru"][3], BUTTONS["en"][3], "/help"):
+    elif text in (BUTTONS["en"][3], "/help"):
         send(tr("help"))
-    elif text in (BUTTONS["ru"][4], BUTTONS["en"][4], "/problems"):
+    elif text in (BUTTONS["en"][4], "/problems"):
         send(problem_text())
-    elif text in (BUTTONS["ru"][5], BUTTONS["en"][5], "/report"):
+    elif text in (BUTTONS["en"][5], "/report"):
         result = checked_collect()
         if result is not None:
             send(report_text(result))
@@ -661,10 +676,6 @@ def handle(text):
 def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    global LANGUAGE
-    stored_language = safe_json(STATE_DIR / "language.json").get("language")
-    if stored_language in {"ru", "en"}:
-        LANGUAGE = stored_language
     threading.Thread(target=monitor, daemon=True).start()
     offset_path = STATE_DIR / "offset.json"
     offset = int(safe_json(offset_path).get("offset", 0))

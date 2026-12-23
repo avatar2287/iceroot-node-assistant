@@ -158,7 +158,7 @@ class AuditRegressions(unittest.TestCase):
             docker.chmod(0o755)
             env = os.environ.copy()
             env["PATH"] = str(fakebin) + os.pathsep + env.get("PATH", "")
-            input_text = "123456789:abcdefghijklmnopqrstuvwxyz\nM\n11111111\nexample\nen\n2\n"
+            input_text = "123456789:abcdefghijklmnopqrstuvwxyz\nM\n11111111\nexample\n2\n"
             run = subprocess.run(["bash", "setup.sh"], input=input_text,
                                  capture_output=True, text=True, cwd=root, env=env, timeout=15)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)

@@ -5,14 +5,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 ENV = {"BOT_TOKEN": "123456789:abcdefghijklmnopqrstuvwxyz",
-       "CHAT_ID": "123456789", "VALIDATOR_NAME": "example", "LANGUAGE": "ru"}
+       "CHAT_ID": "123456789", "VALIDATOR_NAME": "example", "LANGUAGE": "en"}
 with patch.dict(os.environ, ENV):
     import bot
 
 
 class BotTests(unittest.TestCase):
     def setUp(self):
-        bot.LANGUAGE = "ru"
+        bot.LANGUAGE = "en"
 
     def state(self):
         return {"name": "example", "synced": True, "height": 1, "target": 1,
@@ -37,30 +37,21 @@ class BotTests(unittest.TestCase):
         good = self.state()
         bad = {**good, "lag": 4}
         self.assertEqual(bot.notify_changes(good, good), [])
-        for language in ("ru", "en"):
-            bot.LANGUAGE = language
-            self.assertTrue(bot.notify_changes(good, bad))
-            self.assertTrue(bot.notify_changes(bad, good))
+        self.assertTrue(bot.notify_changes(good, bad))
+        self.assertTrue(bot.notify_changes(bad, good))
 
-    def test_language_status(self):
-        bot.LANGUAGE = "ru"
-        self.assertIn("СОСТОЯНИЕ", bot.status_text(self.state()))
-        bot.LANGUAGE = "en"
+    def test_english_only_interface(self):
         self.assertIn("STATUS", bot.status_text(self.state()))
         self.assertIn("Vote weight", bot.status_text(self.state()))
+        keyboard = str(bot.keyboard())
+        self.assertIn("Check now", keyboard)
+        self.assertNotIn("Проверить", keyboard)
 
-    def test_buttons_two_languages(self):
-        bot.LANGUAGE = "en"
-        self.assertIn("Check now", str(bot.keyboard()))
-        bot.LANGUAGE = "ru"
-        self.assertIn("Проверить сейчас", str(bot.keyboard()))
-
-    def test_switch_language_persists(self):
-        with tempfile.TemporaryDirectory() as folder:
-            with patch.object(bot, "STATE_DIR", Path(folder)), patch.object(bot, "send"):
-                bot.handle("/language")
-                self.assertEqual(bot.LANGUAGE, "en")
-                self.assertEqual(bot.safe_json(Path(folder) / "language.json")["language"], "en")
+    def test_switch_language_is_disabled(self):
+        with patch.object(bot, "send") as sent:
+            bot.handle("/language")
+            sent.assert_called_once_with("English is the only supported language.")
+        self.assertEqual(bot.LANGUAGE, "en")
 
     def test_report_does_not_embed_token(self):
         self.assertNotIn(bot.TOKEN, bot.report_text(self.state()))
